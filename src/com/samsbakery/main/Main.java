@@ -1,8 +1,11 @@
 package com.samsbakery.main;
 
+import com.samsbakery.ui.GamePanel;
 import com.samsbakery.ui.WelcomePanel;
 import javax.swing.JFrame;
+import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import java.awt.CardLayout;
 
 public class Main {
     public static void main(String[] args) {
@@ -11,11 +14,25 @@ public class Main {
             window.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
             window.setResizable(false);
 
-            WelcomePanel welcomePanel = new WelcomePanel();
-            window.add(welcomePanel);
+            CardLayout cardLayout = new CardLayout();
+            JPanel mainContainer = new JPanel(cardLayout);
 
+            // Switch from Welcome Screen -> Active Bakery Screen
+            WelcomePanel welcomePanel = new WelcomePanel(() -> {
+                cardLayout.show(mainContainer, "GAME");
+            });
+
+            // Switch from Pause Exit -> Welcome Screen
+            GamePanel gamePanel = new GamePanel(() -> {
+                cardLayout.show(mainContainer, "WELCOME");
+            });
+
+            mainContainer.add(welcomePanel, "WELCOME");
+            mainContainer.add(gamePanel, "GAME");
+
+            window.add(mainContainer);
             window.pack();
-            window.setLocationRelativeTo(null); // Center on screen
+            window.setLocationRelativeTo(null);
             window.setVisible(true);
         });
     }

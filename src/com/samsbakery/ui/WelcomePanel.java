@@ -34,7 +34,10 @@ public class WelcomePanel extends JPanel {
     private ModalPopup settingsPopup;
     private ModalPopup aboutPopup;
 
-    public WelcomePanel() {
+    private Runnable onPlayClicked;
+
+    public WelcomePanel(Runnable onPlayClicked) {
+        this.onPlayClicked = onPlayClicked;
         setPreferredSize(new Dimension(PANEL_WIDTH, PANEL_HEIGHT));
         loadAssets();
         setupButtons();
@@ -117,7 +120,9 @@ public class WelcomePanel extends JPanel {
                 }
 
                 if (playButton != null && playButton.isClicked(e.getPoint())) {
-                    System.out.println("Play Now clicked!");
+                    if (onPlayClicked != null) {
+                        onPlayClicked.run();
+                    }
                 } else if (settingsButton != null && settingsButton.isClicked(e.getPoint())) {
                     settingsPopup.setVisible(true);
                     repaint();
@@ -139,14 +144,12 @@ public class WelcomePanel extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 
-        // 1. Draw blurred background
         if (blurredBg != null) {
             g2.drawImage(blurredBg, -15, -15, getWidth() + 30, getHeight() + 30, null);
             g2.setColor(new Color(35, 22, 15, 60));
             g2.fillRect(0, 0, getWidth(), getHeight());
         }
 
-        // 2. Draw larger centered Logo
         if (logoImg != null) {
             int logoWidth = 520;
             int logoHeight = 395;
@@ -154,12 +157,10 @@ public class WelcomePanel extends JPanel {
             g2.drawImage(logoImg, logoX, 115, logoWidth, logoHeight, null);
         }
 
-        // 3. Draw Buttons
         if (playButton != null) playButton.draw(g2);
         if (settingsButton != null) settingsButton.draw(g2);
         if (aboutButton != null) aboutButton.draw(g2);
 
-        // 4. Subtle Arial footer text at the bottom corners
         g2.setFont(new Font("Arial", Font.BOLD, 14));
         g2.setColor(new Color(247, 239, 224, 215));
         g2.drawString("v1.0  •  CSE Java OOP Project", 24, getHeight() - 20);
@@ -168,7 +169,6 @@ public class WelcomePanel extends JPanel {
         int hintW = g2.getFontMetrics().stringWidth(hint);
         g2.drawString(hint, getWidth() - hintW - 24, getHeight() - 20);
 
-        // 5. Draw Popups on top if active
         settingsPopup.draw(g2);
         aboutPopup.draw(g2);
     }
