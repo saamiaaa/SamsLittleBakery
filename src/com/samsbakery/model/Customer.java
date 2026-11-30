@@ -15,13 +15,13 @@ import java.util.List;
 
 // INHERITANCE & ABSTRACTION: Base class for RegularCustomer and VipCustomer
 public abstract class Customer extends Entity {
-    public enum State { WALKING_IN, WAITING_IN_QUEUE, ORDERING, LEAVING_HAPPY, LEAVING_SAD }
+    public enum State { WALKING_IN, WAITING_IN_QUEUE, ORDERING, LEAVING_HAPPY, LEAVING_SAD, LEAVING_ANGRY }
 
     protected State state;
     protected double targetX;
     protected int queueSlot;
     protected double walkSpeed;
-    protected List<BakeryItem> remainingOrder;
+    protected List<BakeryItem> order;
     protected int totalOrderValue;
 
     protected BufferedImage sprite;
@@ -40,7 +40,7 @@ public abstract class Customer extends Entity {
         this.targetX = calculateSlotX(queueSlot);
         this.walkSpeed = walkSpeedPerSec;
         this.state = State.WALKING_IN;
-        this.remainingOrder = new ArrayList<>();
+        this.order = new ArrayList<>();
 
         loadAndTrimSprite(imagePath);
         generateOrder();
@@ -49,7 +49,7 @@ public abstract class Customer extends Entity {
 
     protected void recalculateOrderValue() {
         totalOrderValue = 0;
-        for (BakeryItem item : remainingOrder) {
+        for (BakeryItem item : order) {
             totalOrderValue += item.getPrice();
         }
     }
@@ -103,38 +103,47 @@ public abstract class Customer extends Entity {
     protected abstract void generateOrder();
     public abstract int calculateTip();
 
-    // Optional hooks overridden by VipCustomer for crown & patience timer
     protected void drawHeadAccessory(Graphics2D g2, int centerX, int topHeadY) {}
-    protected double getPatienceRatio() { return -1.0; } // -1 means no patience bar
+    protected double getPatienceRatio() { return -1.0; }
 
-    public List<BakeryItem> getRemainingOrder() { return remainingOrder; }
+    public List<BakeryItem> getOrder() { return order; }
     public int getTotalOrderValue() { return totalOrderValue; }
     public State getState() { return state; }
     public int getQueueSlot() { return queueSlot; }
 
-    // Delivers a single item (by drag-and-drop or click): returns true if it matched an ordered item
-    public boolean deliverItem(BakeryItem item) {
-        if (state != State.ORDERING) return false;
-        for (int i = 0; i < remainingOrder.size(); i++) {
-            if (remainingOrder.get(i).getType() == item.getType()) {
-                remainingOrder.remove(i);
-                return true;
+    // Checks if a packed ShoppingBag contains the exact pastries requested (any order)
+    public boolean matchesBag(List<BakeryItem> bagItems) {
+        if (order.size() != bagItems.size()) return false;
+        List<BakeryItem.ItemType> needed = new ArrayList<>();
+        for (BakeryItem item : order) {
+            needed.add(item.getType());
+        }
+        for (BakeryItem packed : bagItems) {
+            if (!needed.remove(packed.getType())) {
+                return false;
             }
         }
-        return false;
+        return needed.isEmpty();
     }
 
-    public boolean isOrderComplete() {
-        return remainingOrder.isEmpty();
-    }
-
-    // Generous drop hitbox covering both the customer and their speech bubble
     public Rectangle getDropZoneBounds() {
-        return new Rectangle((int) x - 25, (int) y - 105, width + 50, height + 105);
+        return new Rectangle((int) x - 30, (int) y - 110, width + 60, height + 110);
     }
 
-    public void leaveStore(boolean happy) {
-        this.state = happy ? State.LEAVING_HAPPY : State.LEAVING_SAD;
+    public void leaveHappy() {
+        this.state = State.LEAVING_HAPPY;
+    }
+
+    public void leaveSad() {
+        this.state = State.LEAVING_SAD;
+    }
+
+    public void leaveAngry() {
+        this.state = State.LEAVING_ANGRY;
+    }
+
+    public boolean isLeaving() {
+        return state == State.LEAVING_HAPPY || state == State.LEAVING_SAD || state == State.LEAVING_ANGRY;
     }
 
     public boolean isOffScreen() {
@@ -161,10 +170,12 @@ public abstract class Customer extends Entity {
             bobOffset = Math.sin(totalTime * 2.4) * 1.4;
             walkTilt = 0;
         } else {
-            x += (walkSpeed * 1.35) * dt;
-            walkCycle += dt * 13.0;
+            // Walks faster if angry!
+            double exitMultiplier = (state == State.LEAVING_ANGRY) ? 1.65 : 1.3;
+            x += (walkSpeed * exitMultiplier) * dt;
+            walkCycle += dt * 13.5;
             bobOffset = Math.abs(Math.sin(walkCycle)) * 5.5;
-            walkTilt = Math.sin(walkCycle) * 0.04;
+            walkTilt = Math.sin(walkCycle) * 0.045;
         }
     }
 
@@ -194,51 +205,38 @@ public abstract class Customer extends Entity {
         int centerX = (int) Math.round(drawX + width / 2.0);
         int topHeadY = (int) Math.round(drawY);
 
-        // 3. Polymorphic head accessory (e.g., VIP Golden Crown!)
+        // 3. Polymorphic head accessory (VIP Crown)
         drawHeadAccessory(g2, centerX, topHeadY);
 
-        // 4. Order speech bubble (shifted slightly higher if wearing a crown)
+        // 4. Order speech bubble or exit reaction dialog box
         int bubbleAnchorY = (getPatienceRatio() >= 0) ? topHeadY - 24 : topHeadY - 8;
         if (state == State.ORDERING) {
             drawOrderBubble(g2, centerX, bubbleAnchorY);
         } else if (state == State.LEAVING_HAPPY) {
-            drawReactionBadge(g2, centerX, bubbleAnchorY, "♥", new Color(224, 88, 102));
+            drawReactionBubble(g2, centerX, bubbleAnchorY, "♥", new Color(224, 88, 102));
         } else if (state == State.LEAVING_SAD) {
-            drawReactionBadge(g2, centerX, bubbleAnchorY, "?", new Color(138, 92, 68));
+            drawReactionBubble(g2, centerX, bubbleAnchorY, "?", new Color(138, 92, 68));
+        } else if (state == State.LEAVING_ANGRY) {
+            drawAngryBubble(g2, centerX, bubbleAnchorY);
         }
     }
 
     private void drawOrderBubble(Graphics2D g2, int centerX, int bottomY) {
-        int itemCount = Math.max(1, remainingOrder.size());
+        int itemCount = Math.max(1, order.size());
         int bubbleW = Math.max(108, itemCount * 56 + 26);
         int bubbleH = 76;
         int bx = centerX - bubbleW / 2;
         int by = bottomY - bubbleH;
 
-        g2.setColor(new Color(45, 25, 15, 75));
-        g2.fillRoundRect(bx - 2, by + 3, bubbleW + 4, bubbleH + 4, 16, 16);
-
-        g2.setColor(new Color(88, 52, 34));
-        g2.fillRoundRect(bx - 3, by - 3, bubbleW + 6, bubbleH + 6, 16, 16);
-
-        g2.setColor(new Color(252, 246, 234));
-        g2.fillRoundRect(bx, by, bubbleW, bubbleH, 12, 12);
-
-        int[] tx = {centerX - 8, centerX + 8, centerX};
-        int[] ty = {by + bubbleH, by + bubbleH, by + bubbleH + 10};
-        g2.fillPolygon(tx, ty, 3);
-        g2.setColor(new Color(88, 52, 34));
-        g2.setStroke(new BasicStroke(2f));
-        g2.drawLine(centerX - 8, by + bubbleH + 1, centerX, by + bubbleH + 10);
-        g2.drawLine(centerX + 8, by + bubbleH + 1, centerX, by + bubbleH + 10);
+        drawSpeechBubbleFrame(g2, centerX, bx, by, bubbleW, bubbleH, new Color(252, 246, 234));
 
         // Patience Timer Bar above the speech bubble (for VIP Customers!)
         double patience = getPatienceRatio();
         if (patience >= 0) {
-            int barW = bubbleW - 12;
-            int barH = 9;
-            int barX = bx + 6;
-            int barY = by - 16;
+            int barW = bubbleW - 10;
+            int barH = 10;
+            int barX = bx + 5;
+            int barY = by - 17;
 
             g2.setColor(new Color(78, 44, 28));
             g2.fillRoundRect(barX - 2, barY - 2, barW + 4, barH + 4, 8, 8);
@@ -252,10 +250,10 @@ public abstract class Customer extends Entity {
             g2.fillRoundRect(barX, barY, Math.max(4, (int) (barW * patience)), barH, 6, 6);
         }
 
-        // Remaining ordered items inside the bubble
-        int startX = bx + (bubbleW - (remainingOrder.size() * 54)) / 2 + 27;
-        for (int i = 0; i < remainingOrder.size(); i++) {
-            BakeryItem item = remainingOrder.get(i);
+        // Ordered pastry icons inside the speech bubble
+        int startX = bx + (bubbleW - (order.size() * 54)) / 2 + 27;
+        for (int i = 0; i < order.size(); i++) {
+            BakeryItem item = order.get(i);
             int iconX = startX + i * 54;
             item.drawIcon(g2, iconX, by + 30, 40);
 
@@ -267,15 +265,59 @@ public abstract class Customer extends Entity {
         }
     }
 
-    private void drawReactionBadge(Graphics2D g2, int centerX, int bottomY, String symbol, Color color) {
-        g2.setColor(new Color(252, 246, 234));
-        g2.fillOval(centerX - 18, bottomY - 38, 36, 36);
-        g2.setColor(new Color(88, 52, 34));
-        g2.drawOval(centerX - 18, bottomY - 38, 36, 36);
+    private void drawReactionBubble(Graphics2D g2, int centerX, int bottomY, String symbol, Color color) {
+        int bw = 54;
+        int bh = 46;
+        int bx = centerX - bw / 2;
+        int by = bottomY - bh;
+        drawSpeechBubbleFrame(g2, centerX, bx, by, bw, bh, new Color(252, 246, 234));
 
         g2.setColor(color);
-        g2.setFont(new Font("Arial", Font.BOLD, 20));
+        g2.setFont(new Font("Arial", Font.BOLD, 22));
         int sw = g2.getFontMetrics().stringWidth(symbol);
-        g2.drawString(symbol, centerX - sw / 2, bottomY - 13);
+        g2.drawString(symbol, centerX - sw / 2, by + 31);
+    }
+
+    // Distinct angry dialog box with furrowed eyebrows & red tint when VIP times out or gets wrong bag!
+    private void drawAngryBubble(Graphics2D g2, int centerX, int bottomY) {
+        int bw = 64;
+        int bh = 52;
+        int bx = centerX - bw / 2;
+        int by = bottomY - bh;
+        drawSpeechBubbleFrame(g2, centerX, bx, by, bw, bh, new Color(255, 224, 220));
+
+        // Cute angry pixel face inside the dialog box (> < + frown)
+        g2.setColor(new Color(204, 58, 52));
+        g2.setStroke(new BasicStroke(2.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+
+        // Furrowed angry eyebrows
+        g2.drawLine(centerX - 14, by + 15, centerX - 4, by + 20);
+        g2.drawLine(centerX + 14, by + 15, centerX + 4, by + 20);
+
+        // Eyes
+        g2.fillOval(centerX - 11, by + 21, 5, 5);
+        g2.fillOval(centerX + 6, by + 21, 5, 5);
+
+        // Angry frown mouth
+        g2.drawArc(centerX - 8, by + 32, 16, 10, 20, 140);
+    }
+
+    private void drawSpeechBubbleFrame(Graphics2D g2, int centerX, int bx, int by, int bw, int bh, Color fill) {
+        g2.setColor(new Color(45, 25, 15, 75));
+        g2.fillRoundRect(bx - 2, by + 3, bw + 4, bh + 4, 16, 16);
+
+        g2.setColor(new Color(88, 52, 34));
+        g2.fillRoundRect(bx - 3, by - 3, bw + 6, bh + 6, 16, 16);
+
+        g2.setColor(fill);
+        g2.fillRoundRect(bx, by, bw, bh, 12, 12);
+
+        int[] tx = {centerX - 7, centerX + 7, centerX};
+        int[] ty = {by + bh, by + bh, by + bh + 9};
+        g2.fillPolygon(tx, ty, 3);
+        g2.setColor(new Color(88, 52, 34));
+        g2.setStroke(new BasicStroke(2f));
+        g2.drawLine(centerX - 7, by + bh + 1, centerX, by + bh + 9);
+        g2.drawLine(centerX + 7, by + bh + 1, centerX, by + bh + 9);
     }
 }

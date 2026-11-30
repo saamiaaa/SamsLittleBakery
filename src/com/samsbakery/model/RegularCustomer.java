@@ -24,10 +24,10 @@ public class RegularCustomer extends Customer {
             CUSTOMER_TITLES[sequenceIndex % CUSTOMER_TITLES.length],
             -145 - (queueSlot * 120),
             queueSlot,
-            (day == 1) ? 165.0 : 210.0
+            (day <= 2) ? 160.0 : 205.0
         );
         this.orderItemCount = (sequenceIndex % 2 == 0) ? 1 : 2;
-        this.remainingOrder.clear();
+        this.order.clear();
         generateOrder();
         recalculateOrderValue();
     }
@@ -38,7 +38,7 @@ public class RegularCustomer extends Customer {
         BakeryItem.ItemType[] menu = BakeryItem.ItemType.values();
         int count = (orderItemCount > 0) ? orderItemCount : 1;
         for (int i = 0; i < count; i++) {
-            remainingOrder.add(new BakeryItem(menu[rand.nextInt(menu.length)]));
+            order.add(new BakeryItem(menu[rand.nextInt(menu.length)]));
         }
     }
 

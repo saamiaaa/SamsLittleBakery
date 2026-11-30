@@ -8,7 +8,7 @@ import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
 
-// ENCAPSULATION: Cozy wooden parchment popup showing game rules before Day 1 begins
+// ENCAPSULATION: Cozy wooden parchment popup showing drag-to-bag game rules before Day 1 begins
 public class InstructionsPopup {
     private boolean visible;
     private Rectangle boxBounds;
@@ -16,16 +16,16 @@ public class InstructionsPopup {
     private boolean isStartHovered;
 
     public InstructionsPopup(int panelWidth, int panelHeight) {
-        this.visible = true; // Opens automatically when the game starts
-        int w = 520;
-        int h = 380;
+        this.visible = true;
+        int w = 530;
+        int h = 390;
         int x = (panelWidth - w) / 2;
         int y = (panelHeight - h) / 2;
         this.boxBounds = new Rectangle(x, y, w, h);
 
         int btnW = 200;
         int btnH = 52;
-        this.startBtnBounds = new Rectangle(x + (w - btnW) / 2, y + h - 78, btnW, btnH);
+        this.startBtnBounds = new Rectangle(x + (w - btnW) / 2, y + h - 76, btnW, btnH);
     }
 
     public boolean isVisible() {
@@ -41,7 +41,6 @@ public class InstructionsPopup {
         isStartHovered = startBtnBounds.contains(p);
     }
 
-    // Returns true when the player clicks "Start Bakery"
     public boolean handleClick(Point p) {
         if (!visible) return false;
         if (startBtnBounds.contains(p)) {
@@ -55,7 +54,6 @@ public class InstructionsPopup {
     public void draw(Graphics2D g2, int panelWidth, int panelHeight) {
         if (!visible) return;
 
-        // 1. Soft warm dim overlay behind the popup
         g2.setColor(new Color(38, 22, 14, 135));
         g2.fillRect(0, 0, panelWidth, panelHeight);
 
@@ -64,43 +62,37 @@ public class InstructionsPopup {
         int w = boxBounds.width;
         int h = boxBounds.height;
 
-        // 2. Wooden parchment card frame
         drawWoodFrame(g2, x, y, w, h);
 
-        // 3. Title Banner
         g2.setColor(new Color(88, 52, 34));
         g2.setFont(new Font("Arial", Font.BOLD, 26));
         String title = "Welcome to Sam's Bakery!";
         int titleW = g2.getFontMetrics().stringWidth(title);
         g2.drawString(title, x + (w - titleW) / 2, y + 54);
 
-        // Divider line
         g2.setColor(new Color(208, 184, 148));
         g2.setStroke(new BasicStroke(2f));
         g2.drawLine(x + 40, y + 72, x + w - 40, y + 72);
 
-        // 4. Clear, cozy step-by-step rules
         String[] rules = {
-            "1. Watch customers walk in and check the order bubble",
-            "    above the front customer's head.",
-            "2. Click the matching pastries in the food boxes below.",
-            "3. Serve accurately to earn coins + tips!",
-            "4. As the day goes on, rush hour begins and more",
-            "    customers will line up in the queue!"
+            "1. Check the ordered items in the customer's bubble",
+            "    (use < and > arrows to browse all pastries).",
+            "2. Drag each ordered pastry into the Shopping Bag.",
+            "3. Once filled, drag the Shopping Bag to the customer!",
+            "4. Serve Crowned VIP Guests before their timer runs",
+            "    out to earn extra bonus tips!"
         };
 
-        g2.setFont(new Font("Arial", Font.PLAIN, 16));
         int textY = y + 106;
-        for (int i = 0; i < rules.length; i++) {
-            boolean isHeaderLine = rules[i].startsWith("1.") || rules[i].startsWith("2.")
-                                || rules[i].startsWith("3.") || rules[i].startsWith("4.");
+        for (String line : rules) {
+            boolean isHeaderLine = line.startsWith("1.") || line.startsWith("2.")
+                                || line.startsWith("3.") || line.startsWith("4.");
             g2.setFont(new Font("Arial", isHeaderLine ? Font.BOLD : Font.PLAIN, 15));
             g2.setColor(isHeaderLine ? new Color(88, 52, 34) : new Color(118, 76, 52));
-            g2.drawString(rules[i], x + 46, textY);
-            textY += isHeaderLine ? 24 : 28;
+            g2.drawString(line, x + 44, textY);
+            textY += isHeaderLine ? 24 : 29;
         }
 
-        // 5. "Start Bakery" Button below
         int lift = isStartHovered ? -2 : 0;
         int bx = startBtnBounds.x;
         int by = startBtnBounds.y + lift;

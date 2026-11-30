@@ -5,7 +5,7 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.util.Random;
 
-// INHERITANCE & POLYMORPHISM: VIP Guest wearing a golden crown, ordering 2-3 items with Patience Bar & +$3 tip!
+// INHERITANCE & POLYMORPHISM: VIP Guest with Crown, 32s Patience Bar, Angry Exit on timeout & +$3 bonus tip!
 public class VipCustomer extends Customer {
     private static final String[] VIP_SPRITES = {
         "assets/cust_businessman.png",
@@ -22,12 +22,13 @@ public class VipCustomer extends Customer {
             "VIP Guest",
             -145 - (queueSlot * 120),
             queueSlot,
-            (day == 1) ? 195.0 : 235.0
+            (day <= 2) ? 175.0 : 215.0
         );
-        this.maxPatienceSeconds = Math.max(12.0, 18.0 - (day - 1) * 1.5);
+        // Generous 32 seconds on Day 1 so player has plenty of time to pack & drag the shopping bag!
+        this.maxPatienceSeconds = Math.max(18.0, 32.0 - (day - 1) * 2.0);
         this.remainingPatienceSeconds = maxPatienceSeconds;
 
-        this.remainingOrder.clear();
+        this.order.clear();
         generateOrder();
         recalculateOrderValue();
     }
@@ -38,7 +39,7 @@ public class VipCustomer extends Customer {
         BakeryItem.ItemType[] menu = BakeryItem.ItemType.values();
         int count = 2 + rand.nextInt(2); // Orders 2 or 3 items
         for (int i = 0; i < count; i++) {
-            remainingOrder.add(new BakeryItem(menu[rand.nextInt(menu.length)]));
+            order.add(new BakeryItem(menu[rand.nextInt(menu.length)]));
         }
     }
 
@@ -46,12 +47,11 @@ public class VipCustomer extends Customer {
     public void updateWithDelta(double dt, double totalTime) {
         super.updateWithDelta(dt, totalTime);
 
-        // Patience counts down once the VIP reaches the counter to order!
         if (state == State.ORDERING) {
             remainingPatienceSeconds -= dt;
             if (remainingPatienceSeconds <= 0) {
                 remainingPatienceSeconds = 0;
-                leaveStore(false);
+                leaveAngry(); // Leaves with angry dialog box expression!
             }
         }
     }
@@ -63,13 +63,11 @@ public class VipCustomer extends Customer {
 
     @Override
     public int calculateTip() {
-        // Double tip (+$3) when served before patience runs out!
         return (remainingPatienceSeconds > 0) ? 3 : 0;
     }
 
     @Override
     protected void drawHeadAccessory(Graphics2D g2, int centerX, int topHeadY) {
-        // Cute pixel-art golden crown floating right above the VIP's head
         int cw = 28;
         int ch = 16;
         int cx = centerX - cw / 2;
@@ -85,7 +83,6 @@ public class VipCustomer extends Customer {
         g2.setStroke(new BasicStroke(1.8f));
         g2.drawPolygon(px, py, 7);
 
-        // Tiny ruby gem in the center of the crown
         g2.setColor(new Color(224, 72, 86));
         g2.fillOval(centerX - 2, cy + 9, 5, 5);
     }
