@@ -105,6 +105,7 @@ public class GamePanel extends JPanel implements ActionListener {
         this.instructionsPopup = new InstructionsPopup(PANEL_WIDTH, PANEL_HEIGHT);
 
         loadAssets();
+        SoundManager.init();
         BakeryItem.ensureSpritesLoaded();
         setupCounterHitboxes();
         setupAmbientAnimations();
@@ -123,7 +124,6 @@ public class GamePanel extends JPanel implements ActionListener {
             allMenuItems[i] = new BakeryItem(types[i]);
         }
 
-        // 4 visible food boxes + Left (<) & Right (>) arrows + Matching Shopping Bag Box!
         itemSlotBounds = new Rectangle[4];
         int startX = 330;
         int y = 696;
@@ -136,7 +136,6 @@ public class GamePanel extends JPanel implements ActionListener {
         leftArrowBounds = new Rectangle(startX - 44, y + 18, 34, 48);
         rightArrowBounds = new Rectangle(startX + 4 * 86 + 2, y + 18, 34, 48);
 
-        // Shopping Bag Box matches the exact 76x84 size & y=696 alignment of the carousel boxes!
         int bagX = rightArrowBounds.x + rightArrowBounds.width + 14;
         bagBoxBounds = new Rectangle(bagX, y, w, h);
         clearBagBounds = new Rectangle(bagX + w + 12, y + 24, 58, 36);
@@ -313,6 +312,7 @@ public class GamePanel extends JPanel implements ActionListener {
             int tip = front.calculateTip();
             int earned = front.getTotalOrderValue() + tip;
             addCoins(earned);
+            SoundManager.playCashSound();
 
             front.leaveHappy();
             customersCompletedToday++;
@@ -324,6 +324,7 @@ public class GamePanel extends JPanel implements ActionListener {
             }
             feedbackSeconds = 1.8;
         } else {
+            SoundManager.playBuzzSound();
             if (front instanceof VipCustomer) {
                 front.leaveAngry();
             } else {
@@ -400,6 +401,7 @@ public class GamePanel extends JPanel implements ActionListener {
                     if (generousBagDrop.contains(e.getPoint())) {
                         if (bagItems.size() < 3) {
                             bagItems.add(draggedItem);
+                            SoundManager.playBagSound();
                         }
                     }
                     draggedItem = null;
@@ -427,6 +429,7 @@ public class GamePanel extends JPanel implements ActionListener {
             public void mouseClicked(MouseEvent e) {
                 if (instructionsPopup.isVisible()) {
                     if (instructionsPopup.handleClick(e.getPoint())) {
+                        SoundManager.playClickSound();
                         hasGameStarted = true;
                         spawnCountdownSeconds = 2.0;
                         lastFrameNanos = System.nanoTime();
@@ -436,6 +439,7 @@ public class GamePanel extends JPanel implements ActionListener {
                 }
 
                 if (pausePopup.isVisible()) {
+                    SoundManager.playClickSound();
                     pausePopup.handleClick(e.getPoint());
                     isPaused = pausePopup.isVisible();
 
@@ -451,6 +455,7 @@ public class GamePanel extends JPanel implements ActionListener {
                 }
 
                 if (pauseBtnBounds.contains(e.getPoint())) {
+                    SoundManager.playClickSound();
                     isPaused = true;
                     isPauseHovered = false;
                     pausePopup.setVisible(true);
@@ -460,6 +465,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
                 if (leftArrowBounds.contains(e.getPoint())) {
                     if (trayScrollOffset > 0) {
+                        SoundManager.playClickSound();
                         trayScrollOffset--;
                         repaint();
                     }
@@ -468,6 +474,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
                 if (rightArrowBounds.contains(e.getPoint())) {
                     if (trayScrollOffset < allMenuItems.length - 4) {
+                        SoundManager.playClickSound();
                         trayScrollOffset++;
                         repaint();
                     }
@@ -475,6 +482,7 @@ public class GamePanel extends JPanel implements ActionListener {
                 }
 
                 if (!bagItems.isEmpty() && clearBagBounds.contains(e.getPoint())) {
+                    SoundManager.playClickSound();
                     bagItems.clear();
                     repaint();
                 }
@@ -579,7 +587,7 @@ public class GamePanel extends JPanel implements ActionListener {
         boolean canScrollRight = trayScrollOffset < allMenuItems.length - 4;
         drawScrollArrowButton(g2, rightArrowBounds, false, canScrollRight, isRightArrowHovered && canScrollRight);
 
-        // Matching Shopping Bag Box right beside the carousel!
+        // Matching Shopping Bag Box right beside the carousel
         boolean hasItems = !bagItems.isEmpty();
         drawCozyBadgeFrame(g2, bagBoxBounds.x, bagBoxBounds.y, bagBoxBounds.width, bagBoxBounds.height, hasItems && !isDraggingBag);
 
@@ -596,7 +604,7 @@ public class GamePanel extends JPanel implements ActionListener {
             }
         }
 
-        // Clean label at bottom of the Bag Box (no floating icons above it!)
+        // Clean label at bottom of the Bag Box
         g2.setColor(hasItems ? new Color(118, 168, 86) : new Color(138, 96, 68));
         g2.setFont(new Font("Arial", Font.BOLD, 11));
         String bagLabel = hasItems ? ("Bag (" + bagItems.size() + ")") : "Bag";

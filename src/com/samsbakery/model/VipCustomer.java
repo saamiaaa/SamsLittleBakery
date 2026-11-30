@@ -1,5 +1,6 @@
 package com.samsbakery.model;
 
+import com.samsbakery.ui.SoundManager;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -24,7 +25,6 @@ public class VipCustomer extends Customer {
             queueSlot,
             (day <= 2) ? 175.0 : 215.0
         );
-        // Generous 32 seconds on Day 1 so player has plenty of time to pack & drag the shopping bag!
         this.maxPatienceSeconds = Math.max(18.0, 32.0 - (day - 1) * 2.0);
         this.remainingPatienceSeconds = maxPatienceSeconds;
 
@@ -37,7 +37,7 @@ public class VipCustomer extends Customer {
     protected void generateOrder() {
         Random rand = new Random();
         BakeryItem.ItemType[] menu = BakeryItem.ItemType.values();
-        int count = 2 + rand.nextInt(2); // Orders 2 or 3 items
+        int count = 2 + rand.nextInt(2);
         for (int i = 0; i < count; i++) {
             order.add(new BakeryItem(menu[rand.nextInt(menu.length)]));
         }
@@ -51,7 +51,8 @@ public class VipCustomer extends Customer {
             remainingPatienceSeconds -= dt;
             if (remainingPatienceSeconds <= 0) {
                 remainingPatienceSeconds = 0;
-                leaveAngry(); // Leaves with angry dialog box expression!
+                leaveAngry();
+                SoundManager.playBuzzSound();
             }
         }
     }
