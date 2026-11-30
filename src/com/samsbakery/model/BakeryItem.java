@@ -8,17 +8,32 @@ import java.io.IOException;
 import java.util.EnumMap;
 import java.util.Map;
 
-// ENCAPSULATION: Exposes all 8 pastry sprites as distinct items for the scrollable food tray
+// ENCAPSULATION: Exposes all 19 bakery sprites as distinct items in the scrollable tray
 public class BakeryItem {
     public enum ItemType {
         CROISSANT("Croissant", 3, "assets/croissant.png"),
+
         CUPCAKE("Cupcake", 4, "assets/cupcake.png"),
         CUPCAKE_1("Cupcake", 4, "assets/cupcake_1.png"),
         CUPCAKE_2("Cupcake", 4, "assets/cupcake_2.png"),
         CUPCAKE_3("Cupcake", 4, "assets/cupcake_3.png"),
+        CUPCAKE_4("Cupcake", 4, "assets/cupcake_4.png"),
+
         BREAD("Bread", 3, "assets/bread.png"),
         BREAD_1("Bread", 3, "assets/bread_1.png"),
-        COOKIE("Cookie", 2, "assets/cookie.png");
+        BREAD_2("Bread", 3, "assets/bread_2.png"),
+        BREAD_3("Bread", 3, "assets/bread_3.png"),
+
+        COOKIE("Cookie", 2, "assets/cookie.png"),
+        COOKIE_1("Cookie", 2, "assets/cookie_1.png"),
+        COOKIE_2("Cookie", 2, "assets/cookie_2.png"),
+
+        DONUT("Donut", 3, "assets/donut.png"),
+        EGG_SANDWICH("Sandwich", 5, "assets/egg_sandwich.png"),
+        PASTRY("Pastry", 4, "assets/pastry.png"),
+        PASTRY_1("Pastry", 4, "assets/pastry_1.png"),
+        PIE("Pie", 5, "assets/pie.png"),
+        PRETZEL("Pretzel", 3, "assets/pretzel.png");
 
         private final String displayName;
         private final int price;
