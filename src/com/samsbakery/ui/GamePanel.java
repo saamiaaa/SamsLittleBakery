@@ -40,12 +40,14 @@ public class GamePanel extends JPanel implements ActionListener {
     private int currentDay;
     private boolean isPaused;
     private boolean isPauseHovered;
+    private boolean hasGameStarted;
 
-    // Sequential Customer Queue (Day 1 = 5 customers in order)
+    // Sequential Customer Queue with Gradual Rush Progression
     private List<Customer> customerQueue;
     private int totalCustomersSpawned = 0;
-    private final int customersPerDay = 5;
-    private double spawnDelaySeconds = 0.0;
+    private int customersCompletedToday = 0;
+    private int customersPerDay = 8;
+    private double spawnCountdownSeconds = 2.2; // First customer arrives 2.2s after clicking Start!
 
     // Player's Selected Items & 4 Wooden Food Boxes
     private List<BakeryItem> selectedItems;
@@ -55,7 +57,7 @@ public class GamePanel extends JPanel implements ActionListener {
     private String feedbackText = "";
     private double feedbackSeconds = 0.0;
 
-    // High-precision delta-time animation clock (eliminates macOS Swing stutter)
+    // High-precision delta-time animation clock
     private Timer animationTimer;
     private long lastFrameNanos;
     private double animTime = 0.0;
@@ -65,6 +67,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
     private Rectangle pauseBtnBounds;
     private PausePopup pausePopup;
+    private InstructionsPopup instructionsPopup;
     private Runnable onExitToMenu;
 
     public GamePanel(Runnable onExitToMenu) {
@@ -76,20 +79,20 @@ public class GamePanel extends JPanel implements ActionListener {
         this.currentDay = 1;
         this.isPaused = false;
         this.isPauseHovered = false;
+        this.hasGameStarted = false;
 
         this.customerQueue = new ArrayList<>();
         this.selectedItems = new ArrayList<>();
 
         this.pauseBtnBounds = new Rectangle(24, 20, 128, 50);
         this.pausePopup = new PausePopup(PANEL_WIDTH, PANEL_HEIGHT);
+        this.instructionsPopup = new InstructionsPopup(PANEL_WIDTH, PANEL_HEIGHT);
 
         loadAssets();
         BakeryItem.ensureSpritesLoaded();
         setupCounterHitboxes();
         setupAmbientAnimations();
         setupMouseControls();
-
-        spawnNextInQueue();
 
         lastFrameNanos = System.nanoTime();
         animationTimer = new Timer(14, this);
@@ -118,6 +121,20 @@ public class GamePanel extends JPanel implements ActionListener {
         Customer next = new RegularCustomer(totalCustomersSpawned, slotIndex, currentDay);
         customerQueue.add(next);
         totalCustomersSpawned++;
+    }
+
+    // Determines how many customers can stand in line based on gradual rush progression
+    private int getAllowedQueueCapacity() {
+        if (customersCompletedToday == 0) return 1; // 1st customer comes alone calmly
+        if (customersCompletedToday == 1) return 2; // 2nd customer arrives after 1st is served
+        return 4;                                   // Rush builds: up to 4 customers line up in queue!
+    }
+
+    // Returns time between arrivals: slow at first, faster once rush begins
+    private double getNextSpawnInterval() {
+        if (customersCompletedToday <= 1) return 2.4;
+        if (customersCompletedToday <= 3) return 1.8;
+        return 1.35; // Rush wave!
     }
 
     private void loadAssets() {
@@ -205,37 +222,43 @@ public class GamePanel extends JPanel implements ActionListener {
                 if (feedbackSeconds <= 0) feedbackText = "";
             }
 
-            if (customerQueue.size() < 2 && totalCustomersSpawned < customersPerDay) {
-                spawnDelaySeconds += dt;
-                if (spawnDelaySeconds >= 2.8) {
-                    spawnNextInQueue();
-                    spawnDelaySeconds = 0.0;
+            // Only spawn & update customers once the player clicks "Start Bakery" on the popup!
+            if (hasGameStarted) {
+                if (customerQueue.size() < getAllowedQueueCapacity() && totalCustomersSpawned < customersPerDay) {
+                    spawnCountdownSeconds -= dt;
+                    if (spawnCountdownSeconds <= 0) {
+                        spawnNextInQueue();
+                        spawnCountdownSeconds = getNextSpawnInterval();
+                    }
                 }
-            }
 
-            boolean queueShifted = false;
-            for (int i = customerQueue.size() - 1; i >= 0; i--) {
-                Customer c = customerQueue.get(i);
-                c.updateWithDelta(dt, animTime);
-                if (c.isOffScreen()) {
-                    customerQueue.remove(i);
-                    queueShifted = true;
+                boolean queueShifted = false;
+                for (int i = customerQueue.size() - 1; i >= 0; i--) {
+                    Customer c = customerQueue.get(i);
+                    c.updateWithDelta(dt, animTime);
+                    if (c.isOffScreen()) {
+                        customerQueue.remove(i);
+                        queueShifted = true;
+                    }
                 }
-            }
 
-            if (queueShifted) {
-                selectedItems.clear();
-                for (int i = 0; i < customerQueue.size(); i++) {
-                    customerQueue.get(i).advanceQueueSlot(i);
+                if (queueShifted) {
+                    selectedItems.clear();
+                    for (int i = 0; i < customerQueue.size(); i++) {
+                        customerQueue.get(i).advanceQueueSlot(i);
+                    }
                 }
-            }
 
-            if (customerQueue.isEmpty() && totalCustomersSpawned >= customersPerDay) {
-                currentDay++;
-                totalCustomersSpawned = 0;
-                feedbackText = "Day " + currentDay + " Started!";
-                feedbackSeconds = 2.2;
-                spawnNextInQueue();
+                // Advance to next Day once all customers of the current day finish!
+                if (customerQueue.isEmpty() && totalCustomersSpawned >= customersPerDay) {
+                    currentDay++;
+                    totalCustomersSpawned = 0;
+                    customersCompletedToday = 0;
+                    customersPerDay += 2; // Slightly bigger rush on Day 2+
+                    spawnCountdownSeconds = 2.0;
+                    feedbackText = "Day " + currentDay + " Started!";
+                    feedbackSeconds = 2.2;
+                }
             }
 
             for (AmbientParticle p : ambientParticles) {
@@ -263,10 +286,18 @@ public class GamePanel extends JPanel implements ActionListener {
                 addCoins(earned);
 
                 front.leaveStore(true);
+                customersCompletedToday++;
                 feedbackText = "+$" + earned + " Coins!";
                 feedbackSeconds = 1.5;
+
+                // Show a fun Rush Hour cue right as the rush begins!
+                if (customersCompletedToday == 2) {
+                    feedbackText = "Rush Hour Starting!";
+                    feedbackSeconds = 1.8;
+                }
             } else {
                 front.leaveStore(false);
+                customersCompletedToday++;
                 feedbackText = "Wrong order!";
                 feedbackSeconds = 1.5;
             }
@@ -292,6 +323,12 @@ public class GamePanel extends JPanel implements ActionListener {
         MouseAdapter adapter = new MouseAdapter() {
             @Override
             public void mouseMoved(MouseEvent e) {
+                if (instructionsPopup.isVisible()) {
+                    instructionsPopup.handleMouseMove(e.getPoint());
+                    repaint();
+                    return;
+                }
+
                 if (!pausePopup.isVisible()) {
                     boolean hovered = pauseBtnBounds.contains(e.getPoint());
                     if (hovered != isPauseHovered) {
@@ -303,6 +340,18 @@ public class GamePanel extends JPanel implements ActionListener {
 
             @Override
             public void mouseClicked(MouseEvent e) {
+                // 1. Handle initial Instructions Popup "Start Bakery" button
+                if (instructionsPopup.isVisible()) {
+                    if (instructionsPopup.handleClick(e.getPoint())) {
+                        hasGameStarted = true;
+                        spawnCountdownSeconds = 2.0; // First customer walks in 2 seconds later!
+                        lastFrameNanos = System.nanoTime();
+                    }
+                    repaint();
+                    return;
+                }
+
+                // 2. Handle Pause Popup
                 if (pausePopup.isVisible()) {
                     pausePopup.handleClick(e.getPoint());
                     isPaused = pausePopup.isVisible();
@@ -318,6 +367,7 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
+                // 3. Handle Pause Button
                 if (pauseBtnBounds.contains(e.getPoint())) {
                     isPaused = true;
                     isPauseHovered = false;
@@ -326,6 +376,7 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
+                // 4. Handle Bakery Food Boxes
                 for (int i = 0; i < itemSlotBounds.length; i++) {
                     if (itemSlotBounds[i].contains(e.getPoint())) {
                         if (!customerQueue.isEmpty() && customerQueue.get(0).getState() == Customer.State.ORDERING) {
@@ -371,21 +422,21 @@ public class GamePanel extends JPanel implements ActionListener {
             p.draw(g2);
         }
 
-        // 5. Draw customer queue FIRST so the bottom food boxes appear IN FRONT of them!
+        // 5. Draw customer queue (back-to-front so front customer overlaps nicely)
         for (int i = customerQueue.size() - 1; i >= 0; i--) {
             customerQueue.get(i).draw(g2);
         }
 
-        // 6. Interactive Bakery Food Boxes
+        // 6. Interactive Bakery Food Boxes (drawn in front of customers' shoes)
         drawBakeryFoodBoxes(g2);
 
-        // 7. Floating coin/day feedback text
+        // 7. Floating coin/rush feedback text
         if (!feedbackText.isEmpty()) {
             g2.setFont(new Font("Arial", Font.BOLD, 22));
             g2.setColor(new Color(88, 52, 34));
-            g2.drawString(feedbackText, 442, 412);
+            g2.drawString(feedbackText, 422, 412);
             g2.setColor(new Color(255, 232, 110));
-            g2.drawString(feedbackText, 440, 410);
+            g2.drawString(feedbackText, 420, 410);
         }
 
         // 8. Top-Left Pause / Resume Wooden Button
@@ -394,10 +445,12 @@ public class GamePanel extends JPanel implements ActionListener {
         // 9. Top-Right Day & Coin Badges
         drawTopRightHUD(g2);
 
-        // 10. Pause Overlay
+        // 10. Automatic Start Instructions Popup
+        instructionsPopup.draw(g2, getWidth(), getHeight());
+
+        // 11. Pause Overlay
         pausePopup.draw(g2);
 
-        // Flush graphics buffer immediately on macOS for tear-free, smooth 60fps animation
         Toolkit.getDefaultToolkit().sync();
     }
 

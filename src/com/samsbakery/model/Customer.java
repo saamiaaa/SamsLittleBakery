@@ -79,7 +79,8 @@ public abstract class Customer extends Entity {
     }
 
     public static double calculateSlotX(int slot) {
-        return 435.0 - (slot * 150.0);
+        // Slot 0 = right in front of Sam (x = 435), Slots 1..3 = neat rush-hour queue behind!
+        return 435.0 - (slot * 115.0);
     }
 
     public void advanceQueueSlot(int newSlot) {
