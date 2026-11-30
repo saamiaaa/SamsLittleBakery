@@ -47,13 +47,18 @@ public class GamePanel extends JPanel implements ActionListener {
     private int totalCustomersSpawned = 0;
     private int customersCompletedToday = 0;
     private int customersPerDay = 8;
-    private double spawnCountdownSeconds = 2.2; // First customer arrives 2.2s after clicking Start!
+    private double spawnCountdownSeconds = 2.2;
 
-    // Player's Selected Items & 4 Wooden Food Boxes
+    // Scrollable 8-Item Pastry Carousel with Left & Right Arrows
     private List<BakeryItem> selectedItems;
-    private BakeryItem[] trayDisplayItems;
+    private BakeryItem[] allMenuItems;
+    private int trayScrollOffset = 0; // Index of first visible item (0..4)
     private Rectangle[] itemSlotBounds;
-    private BakeryItem.ItemType[] menuTypes = BakeryItem.ItemType.values();
+    private Rectangle leftArrowBounds;
+    private Rectangle rightArrowBounds;
+    private boolean isLeftArrowHovered;
+    private boolean isRightArrowHovered;
+
     private String feedbackText = "";
     private double feedbackSeconds = 0.0;
 
@@ -101,17 +106,24 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void setupCounterHitboxes() {
-        itemSlotBounds = new Rectangle[4];
-        trayDisplayItems = new BakeryItem[4];
+        BakeryItem.ItemType[] types = BakeryItem.ItemType.values();
+        allMenuItems = new BakeryItem[types.length];
+        for (int i = 0; i < types.length; i++) {
+            allMenuItems[i] = new BakeryItem(types[i]);
+        }
 
+        // 4 visible food boxes + Left (<) and Right (>) scroll arrow buttons
+        itemSlotBounds = new Rectangle[4];
         int startX = 385;
         int y = 696;
         int w = 78;
         int h = 84;
         for (int i = 0; i < 4; i++) {
             itemSlotBounds[i] = new Rectangle(startX + i * 90, y, w, h);
-            trayDisplayItems[i] = new BakeryItem(menuTypes[i]);
         }
+
+        leftArrowBounds = new Rectangle(startX - 46, y + 18, 36, 48);
+        rightArrowBounds = new Rectangle(startX + 4 * 90 + 2, y + 18, 36, 48);
     }
 
     private void spawnNextInQueue() {
@@ -123,18 +135,16 @@ public class GamePanel extends JPanel implements ActionListener {
         totalCustomersSpawned++;
     }
 
-    // Determines how many customers can stand in line based on gradual rush progression
     private int getAllowedQueueCapacity() {
-        if (customersCompletedToday == 0) return 1; // 1st customer comes alone calmly
-        if (customersCompletedToday == 1) return 2; // 2nd customer arrives after 1st is served
-        return 4;                                   // Rush builds: up to 4 customers line up in queue!
+        if (customersCompletedToday == 0) return 1;
+        if (customersCompletedToday == 1) return 2;
+        return 4;
     }
 
-    // Returns time between arrivals: slow at first, faster once rush begins
     private double getNextSpawnInterval() {
         if (customersCompletedToday <= 1) return 2.4;
         if (customersCompletedToday <= 3) return 1.8;
-        return 1.35; // Rush wave!
+        return 1.35;
     }
 
     private void loadAssets() {
@@ -222,7 +232,6 @@ public class GamePanel extends JPanel implements ActionListener {
                 if (feedbackSeconds <= 0) feedbackText = "";
             }
 
-            // Only spawn & update customers once the player clicks "Start Bakery" on the popup!
             if (hasGameStarted) {
                 if (customerQueue.size() < getAllowedQueueCapacity() && totalCustomersSpawned < customersPerDay) {
                     spawnCountdownSeconds -= dt;
@@ -249,12 +258,11 @@ public class GamePanel extends JPanel implements ActionListener {
                     }
                 }
 
-                // Advance to next Day once all customers of the current day finish!
                 if (customerQueue.isEmpty() && totalCustomersSpawned >= customersPerDay) {
                     currentDay++;
                     totalCustomersSpawned = 0;
                     customersCompletedToday = 0;
-                    customersPerDay += 2; // Slightly bigger rush on Day 2+
+                    customersPerDay += 2;
                     spawnCountdownSeconds = 2.0;
                     feedbackText = "Day " + currentDay + " Started!";
                     feedbackSeconds = 2.2;
@@ -290,7 +298,6 @@ public class GamePanel extends JPanel implements ActionListener {
                 feedbackText = "+$" + earned + " Coins!";
                 feedbackSeconds = 1.5;
 
-                // Show a fun Rush Hour cue right as the rush begins!
                 if (customersCompletedToday == 2) {
                     feedbackText = "Rush Hour Starting!";
                     feedbackSeconds = 1.8;
@@ -330,9 +337,13 @@ public class GamePanel extends JPanel implements ActionListener {
                 }
 
                 if (!pausePopup.isVisible()) {
-                    boolean hovered = pauseBtnBounds.contains(e.getPoint());
-                    if (hovered != isPauseHovered) {
-                        isPauseHovered = hovered;
+                    boolean pauseHov = pauseBtnBounds.contains(e.getPoint());
+                    boolean leftHov = leftArrowBounds.contains(e.getPoint());
+                    boolean rightHov = rightArrowBounds.contains(e.getPoint());
+                    if (pauseHov != isPauseHovered || leftHov != isLeftArrowHovered || rightHov != isRightArrowHovered) {
+                        isPauseHovered = pauseHov;
+                        isLeftArrowHovered = leftHov;
+                        isRightArrowHovered = rightHov;
                         repaint();
                     }
                 }
@@ -340,18 +351,16 @@ public class GamePanel extends JPanel implements ActionListener {
 
             @Override
             public void mouseClicked(MouseEvent e) {
-                // 1. Handle initial Instructions Popup "Start Bakery" button
                 if (instructionsPopup.isVisible()) {
                     if (instructionsPopup.handleClick(e.getPoint())) {
                         hasGameStarted = true;
-                        spawnCountdownSeconds = 2.0; // First customer walks in 2 seconds later!
+                        spawnCountdownSeconds = 2.0;
                         lastFrameNanos = System.nanoTime();
                     }
                     repaint();
                     return;
                 }
 
-                // 2. Handle Pause Popup
                 if (pausePopup.isVisible()) {
                     pausePopup.handleClick(e.getPoint());
                     isPaused = pausePopup.isVisible();
@@ -367,7 +376,6 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
-                // 3. Handle Pause Button
                 if (pauseBtnBounds.contains(e.getPoint())) {
                     isPaused = true;
                     isPauseHovered = false;
@@ -376,12 +384,30 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
-                // 4. Handle Bakery Food Boxes
+                // 1. Left Arrow (<): scroll pastry options left
+                if (leftArrowBounds.contains(e.getPoint())) {
+                    if (trayScrollOffset > 0) {
+                        trayScrollOffset--;
+                        repaint();
+                    }
+                    return;
+                }
+
+                // 2. Right Arrow (>): scroll pastry options right to see all cupcakes & breads
+                if (rightArrowBounds.contains(e.getPoint())) {
+                    if (trayScrollOffset < allMenuItems.length - 4) {
+                        trayScrollOffset++;
+                        repaint();
+                    }
+                    return;
+                }
+
+                // 3. Click one of the 4 currently visible pastry boxes
                 for (int i = 0; i < itemSlotBounds.length; i++) {
                     if (itemSlotBounds[i].contains(e.getPoint())) {
                         if (!customerQueue.isEmpty() && customerQueue.get(0).getState() == Customer.State.ORDERING) {
-                            selectedItems.add(trayDisplayItems[i]);
-                            trayDisplayItems[i] = new BakeryItem(menuTypes[i]);
+                            BakeryItem clickedItem = allMenuItems[trayScrollOffset + i];
+                            selectedItems.add(clickedItem);
                             checkAndServeOrder();
                             repaint();
                         }
@@ -422,12 +448,12 @@ public class GamePanel extends JPanel implements ActionListener {
             p.draw(g2);
         }
 
-        // 5. Draw customer queue (back-to-front so front customer overlaps nicely)
+        // 5. Draw customer queue
         for (int i = customerQueue.size() - 1; i >= 0; i--) {
             customerQueue.get(i).draw(g2);
         }
 
-        // 6. Interactive Bakery Food Boxes (drawn in front of customers' shoes)
+        // 6. Scrollable 4-Slot Pastry Tray + Left & Right Arrow Buttons
         drawBakeryFoodBoxes(g2);
 
         // 7. Floating coin/rush feedback text
@@ -455,19 +481,25 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void drawBakeryFoodBoxes(Graphics2D g2) {
+        // Draw Left Scroll Arrow (<)
+        boolean canScrollLeft = trayScrollOffset > 0;
+        drawScrollArrowButton(g2, leftArrowBounds, true, canScrollLeft, isLeftArrowHovered && canScrollLeft);
+
+        // Draw 4 Visible Food Boxes from current scroll offset
         for (int i = 0; i < 4; i++) {
+            int menuIndex = trayScrollOffset + i;
+            BakeryItem displayItem = allMenuItems[menuIndex];
             Rectangle r = itemSlotBounds[i];
+
             boolean isPicked = false;
             for (BakeryItem picked : selectedItems) {
-                if (picked.getType() == menuTypes[i]) {
+                if (picked.getType() == displayItem.getType()) {
                     isPicked = true;
                     break;
                 }
             }
 
             drawCozyBadgeFrame(g2, r.x, r.y, r.width, r.height, isPicked);
-
-            BakeryItem displayItem = trayDisplayItems[i];
             displayItem.drawIcon(g2, r.x + r.width / 2, r.y + 34, 46);
 
             g2.setColor(new Color(88, 52, 34));
@@ -476,6 +508,33 @@ public class GamePanel extends JPanel implements ActionListener {
             int pw = g2.getFontMetrics().stringWidth(priceTag);
             g2.drawString(priceTag, r.x + (r.width - pw) / 2, r.y + 73);
         }
+
+        // Draw Right Scroll Arrow (>)
+        boolean canScrollRight = trayScrollOffset < allMenuItems.length - 4;
+        drawScrollArrowButton(g2, rightArrowBounds, false, canScrollRight, isRightArrowHovered && canScrollRight);
+    }
+
+    private void drawScrollArrowButton(Graphics2D g2, Rectangle bounds, boolean isLeft, boolean enabled, boolean hovered) {
+        int lift = hovered ? -2 : 0;
+        int x = bounds.x;
+        int y = bounds.y + lift;
+        int w = bounds.width;
+        int h = bounds.height;
+
+        drawCozyBadgeFrame(g2, x, y, w, h, hovered);
+
+        g2.setColor(enabled ? new Color(118, 66, 38) : new Color(185, 165, 142));
+        int midX = x + w / 2;
+        int midY = y + h / 2;
+
+        int[] px;
+        int[] py = {midY - 9, midY + 9, midY};
+        if (isLeft) {
+            px = new int[]{midX + 5, midX + 5, midX - 6};
+        } else {
+            px = new int[]{midX - 5, midX - 5, midX + 6};
+        }
+        g2.fillPolygon(px, py, 3);
     }
 
     private void drawSamBlink(Graphics2D g2) {

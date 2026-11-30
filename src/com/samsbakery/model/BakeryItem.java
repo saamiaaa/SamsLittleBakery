@@ -5,68 +5,52 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Random;
 
-// ENCAPSULATION: Maps menu items to all your custom pastry PNG sprites & chalkboard prices
+// ENCAPSULATION: Exposes all 8 pastry sprites as distinct items for the scrollable food tray
 public class BakeryItem {
     public enum ItemType {
-        CROISSANT("Croissant", 3, new String[]{"assets/croissant.png"}),
-        CUPCAKE("Cupcake", 4, new String[]{
-            "assets/cupcake.png",
-            "assets/cupcake_1.png",
-            "assets/cupcake_2.png",
-            "assets/cupcake_3.png"
-        }),
-        BREAD("Bread", 3, new String[]{
-            "assets/bread.png",
-            "assets/bread_1.png"
-        }),
-        COOKIE("Cookie", 2, new String[]{"assets/cookie.png"});
+        CROISSANT("Croissant", 3, "assets/croissant.png"),
+        CUPCAKE("Cupcake", 4, "assets/cupcake.png"),
+        CUPCAKE_1("Cupcake", 4, "assets/cupcake_1.png"),
+        CUPCAKE_2("Cupcake", 4, "assets/cupcake_2.png"),
+        CUPCAKE_3("Cupcake", 4, "assets/cupcake_3.png"),
+        BREAD("Bread", 3, "assets/bread.png"),
+        BREAD_1("Bread", 3, "assets/bread_1.png"),
+        COOKIE("Cookie", 2, "assets/cookie.png");
 
         private final String displayName;
         private final int price;
-        private final String[] imagePaths;
+        private final String imagePath;
 
-        ItemType(String displayName, int price, String[] imagePaths) {
+        ItemType(String displayName, int price, String imagePath) {
             this.displayName = displayName;
             this.price = price;
-            this.imagePaths = imagePaths;
+            this.imagePath = imagePath;
         }
 
         public String getDisplayName() { return displayName; }
         public int getPrice() { return price; }
-        public String[] getImagePaths() { return imagePaths; }
+        public String getImagePath() { return imagePath; }
     }
 
-    private static final Map<ItemType, List<BufferedImage>> SPRITE_VARIANTS = new EnumMap<>(ItemType.class);
-    private static final Random RAND = new Random();
-
+    private static final Map<ItemType, BufferedImage> SPRITE_CACHE = new EnumMap<>(ItemType.class);
     private final ItemType type;
-    private final int variantIndex;
 
     public BakeryItem(ItemType type) {
         this.type = type;
         ensureSpritesLoaded();
-        List<BufferedImage> list = SPRITE_VARIANTS.get(type);
-        this.variantIndex = (list != null && !list.isEmpty()) ? RAND.nextInt(list.size()) : 0;
     }
 
     public static void ensureSpritesLoaded() {
-        if (!SPRITE_VARIANTS.isEmpty()) return;
+        if (!SPRITE_CACHE.isEmpty()) return;
         for (ItemType item : ItemType.values()) {
-            List<BufferedImage> images = new ArrayList<>();
-            for (String path : item.getImagePaths()) {
-                try {
-                    images.add(ImageIO.read(new File(path)));
-                } catch (IOException e) {
-                    System.err.println("Could not load item sprite: " + path);
-                }
+            try {
+                SPRITE_CACHE.put(item, ImageIO.read(new File(item.getImagePath())));
+            } catch (IOException e) {
+                System.err.println("Could not load item sprite: " + item.getImagePath());
             }
-            SPRITE_VARIANTS.put(item, images);
         }
     }
 
@@ -76,26 +60,12 @@ public class BakeryItem {
 
     public BufferedImage getSprite() {
         ensureSpritesLoaded();
-        List<BufferedImage> list = SPRITE_VARIANTS.get(type);
-        if (list == null || list.isEmpty()) return null;
-        return list.get(variantIndex % list.size());
+        return SPRITE_CACHE.get(type);
     }
 
-    // Draws this specific item variant preserving its natural aspect ratio centered at (cx, cy)
+    // Draws this pastry preserving its natural aspect ratio centered at (cx, cy)
     public void drawIcon(Graphics2D g2, int cx, int cy, int maxSize) {
-        drawSpriteCentered(g2, getSprite(), cx, cy, maxSize);
-    }
-
-    // Draws the default icon (variant 0) for UI tray slots
-    public static void drawDefaultIcon(Graphics2D g2, ItemType type, int cx, int cy, int maxSize) {
-        ensureSpritesLoaded();
-        List<BufferedImage> list = SPRITE_VARIANTS.get(type);
-        if (list != null && !list.isEmpty()) {
-            drawSpriteCentered(g2, list.get(0), cx, cy, maxSize);
-        }
-    }
-
-    private static void drawSpriteCentered(Graphics2D g2, BufferedImage img, int cx, int cy, int maxSize) {
+        BufferedImage img = getSprite();
         if (img == null) return;
         double scale = (double) maxSize / Math.max(img.getWidth(), img.getHeight());
         int drawW = (int) Math.round(img.getWidth() * scale);
