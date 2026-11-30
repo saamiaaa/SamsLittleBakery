@@ -14,4 +14,11 @@
 	<natures>
 		<nature>org.eclipse.jdt.core.javanature</nature>
 	</natures>
+	<linkedResources>
+		<link>
+			<name>assets/bgm.wav</name>
+			<type>1</type>
+			<location>/Users/fahimsami/Desktop/SamsLittleBakery/assets/bgm.wav</location>
+		</link>
+	</linkedResources>
 </projectDescription>
