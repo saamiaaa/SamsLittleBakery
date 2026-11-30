@@ -1,6 +1,9 @@
 package com.samsbakery.ui;
 
 import com.samsbakery.model.AmbientParticle;
+import com.samsbakery.model.BakeryItem;
+import com.samsbakery.model.Customer;
+import com.samsbakery.model.RegularCustomer;
 import javax.imageio.ImageIO;
 import javax.swing.JPanel;
 import javax.swing.Timer;
@@ -14,6 +17,7 @@ import java.awt.Graphics2D;
 import java.awt.RadialGradientPaint;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
@@ -23,6 +27,7 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.List;
 
 public class GamePanel extends JPanel implements ActionListener {
     public static final int PANEL_WIDTH = 1000;
@@ -36,10 +41,25 @@ public class GamePanel extends JPanel implements ActionListener {
     private boolean isPaused;
     private boolean isPauseHovered;
 
-    // Animation & Sam's Blink state
+    // Sequential Customer Queue (Day 1 = 5 customers in order)
+    private List<Customer> customerQueue;
+    private int totalCustomersSpawned = 0;
+    private final int customersPerDay = 5;
+    private double spawnDelaySeconds = 0.0;
+
+    // Player's Selected Items & 4 Wooden Food Boxes
+    private List<BakeryItem> selectedItems;
+    private BakeryItem[] trayDisplayItems;
+    private Rectangle[] itemSlotBounds;
+    private BakeryItem.ItemType[] menuTypes = BakeryItem.ItemType.values();
+    private String feedbackText = "";
+    private double feedbackSeconds = 0.0;
+
+    // High-precision delta-time animation clock (eliminates macOS Swing stutter)
     private Timer animationTimer;
+    private long lastFrameNanos;
     private double animTime = 0.0;
-    private int blinkTimer = 0;
+    private double blinkClock = 0.0;
     private boolean isSamBlinking = false;
     private ArrayList<AmbientParticle> ambientParticles;
 
@@ -50,21 +70,54 @@ public class GamePanel extends JPanel implements ActionListener {
     public GamePanel(Runnable onExitToMenu) {
         this.onExitToMenu = onExitToMenu;
         setPreferredSize(new Dimension(PANEL_WIDTH, PANEL_HEIGHT));
+        setDoubleBuffered(true);
 
         this.coins = 0;
         this.currentDay = 1;
         this.isPaused = false;
         this.isPauseHovered = false;
 
+        this.customerQueue = new ArrayList<>();
+        this.selectedItems = new ArrayList<>();
+
         this.pauseBtnBounds = new Rectangle(24, 20, 128, 50);
         this.pausePopup = new PausePopup(PANEL_WIDTH, PANEL_HEIGHT);
 
         loadAssets();
+        BakeryItem.ensureSpritesLoaded();
+        setupCounterHitboxes();
         setupAmbientAnimations();
         setupMouseControls();
 
-        animationTimer = new Timer(16, this);
+        spawnNextInQueue();
+
+        lastFrameNanos = System.nanoTime();
+        animationTimer = new Timer(14, this);
+        animationTimer.setCoalesce(true);
         animationTimer.start();
+    }
+
+    private void setupCounterHitboxes() {
+        itemSlotBounds = new Rectangle[4];
+        trayDisplayItems = new BakeryItem[4];
+
+        int startX = 385;
+        int y = 696;
+        int w = 78;
+        int h = 84;
+        for (int i = 0; i < 4; i++) {
+            itemSlotBounds[i] = new Rectangle(startX + i * 90, y, w, h);
+            trayDisplayItems[i] = new BakeryItem(menuTypes[i]);
+        }
+    }
+
+    private void spawnNextInQueue() {
+        if (totalCustomersSpawned >= customersPerDay) return;
+
+        int slotIndex = customerQueue.size();
+        Customer next = new RegularCustomer(totalCustomersSpawned, slotIndex, currentDay);
+        customerQueue.add(next);
+        totalCustomersSpawned++;
     }
 
     private void loadAssets() {
@@ -79,21 +132,17 @@ public class GamePanel extends JPanel implements ActionListener {
     private void setupAmbientAnimations() {
         ambientParticles = new ArrayList<>();
 
-        // 1. Sleeping cat "z z z" floating above the right-side cushion
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.ZZZ, 845, 610, 0.52, 0.0, 15));
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.ZZZ, 855, 592, 0.52, 2.1, 13));
 
-        // 2. Warm bread steam rising from the back bakery shelf
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 615, 415, 0.68, 0.0, 10));
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 650, 412, 0.62, 1.8, 10));
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 682, 416, 0.72, 3.4, 10));
 
-        // 3. Sunlit golden dust motes
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 180, 260, 0.38, 0.4, 5));
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 320, 420, 0.32, 1.9, 4));
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 760, 240, 0.42, 2.7, 5));
 
-        // 4. Autumn leaves floating briskly across the sky
         Color goldLeaf = new Color(236, 178, 72, 235);
         Color orangeLeaf = new Color(224, 122, 68, 235);
         Color redLeaf = new Color(198, 88, 74, 230);
@@ -104,7 +153,6 @@ public class GamePanel extends JPanel implements ActionListener {
         ambientParticles.add(new AmbientParticle(830, 45, 0.85, 0.32, 4.5, 14, goldLeaf));
         ambientParticles.add(new AmbientParticle(210, 120, 0.98, 0.35, 5.4, 11, orangeLeaf));
 
-        // 5. Swaying green leaves on the bakery plants, hanging vines, and roof foliage
         Color sageGreen = new Color(118, 156, 86, 235);
         Color brightLeafGreen = new Color(148, 184, 96, 235);
         Color deepVineGreen = new Color(92, 132, 74, 235);
@@ -136,17 +184,58 @@ public class GamePanel extends JPanel implements ActionListener {
 
     @Override
     public void actionPerformed(ActionEvent e) {
-        if (!isPaused) {
-            animTime += 0.048;
+        long now = System.nanoTime();
+        double dt = Math.min(0.05, (now - lastFrameNanos) / 1_000_000_000.0);
+        lastFrameNanos = now;
 
-            // Sam's eye-blink cycle (~every 1.5 seconds)
-            blinkTimer++;
-            if (!isSamBlinking && blinkTimer >= 95) {
+        if (!isPaused) {
+            animTime += dt * 3.0;
+
+            blinkClock += dt;
+            if (!isSamBlinking && blinkClock >= 1.5) {
                 isSamBlinking = true;
-                blinkTimer = 0;
-            } else if (isSamBlinking && blinkTimer >= 8) {
+                blinkClock = 0.0;
+            } else if (isSamBlinking && blinkClock >= 0.13) {
                 isSamBlinking = false;
-                blinkTimer = 0;
+                blinkClock = 0.0;
+            }
+
+            if (feedbackSeconds > 0) {
+                feedbackSeconds -= dt;
+                if (feedbackSeconds <= 0) feedbackText = "";
+            }
+
+            if (customerQueue.size() < 2 && totalCustomersSpawned < customersPerDay) {
+                spawnDelaySeconds += dt;
+                if (spawnDelaySeconds >= 2.8) {
+                    spawnNextInQueue();
+                    spawnDelaySeconds = 0.0;
+                }
+            }
+
+            boolean queueShifted = false;
+            for (int i = customerQueue.size() - 1; i >= 0; i--) {
+                Customer c = customerQueue.get(i);
+                c.updateWithDelta(dt, animTime);
+                if (c.isOffScreen()) {
+                    customerQueue.remove(i);
+                    queueShifted = true;
+                }
+            }
+
+            if (queueShifted) {
+                selectedItems.clear();
+                for (int i = 0; i < customerQueue.size(); i++) {
+                    customerQueue.get(i).advanceQueueSlot(i);
+                }
+            }
+
+            if (customerQueue.isEmpty() && totalCustomersSpawned >= customersPerDay) {
+                currentDay++;
+                totalCustomersSpawned = 0;
+                feedbackText = "Day " + currentDay + " Started!";
+                feedbackSeconds = 2.2;
+                spawnNextInQueue();
             }
 
             for (AmbientParticle p : ambientParticles) {
@@ -154,6 +243,49 @@ public class GamePanel extends JPanel implements ActionListener {
             }
             repaint();
         }
+    }
+
+    private void checkAndServeOrder() {
+        if (customerQueue.isEmpty()) return;
+        Customer front = customerQueue.get(0);
+        if (front.getState() != Customer.State.ORDERING) {
+            selectedItems.clear();
+            return;
+        }
+
+        if (selectedItems.size() >= front.getOrder().size()) {
+            if (doesSelectionMatchOrder(front.getOrder(), selectedItems)) {
+                int earned = 0;
+                for (BakeryItem item : selectedItems) {
+                    earned += item.getPrice();
+                }
+                earned += front.calculateTip();
+                addCoins(earned);
+
+                front.leaveStore(true);
+                feedbackText = "+$" + earned + " Coins!";
+                feedbackSeconds = 1.5;
+            } else {
+                front.leaveStore(false);
+                feedbackText = "Wrong order!";
+                feedbackSeconds = 1.5;
+            }
+            selectedItems.clear();
+        }
+    }
+
+    private boolean doesSelectionMatchOrder(List<BakeryItem> order, List<BakeryItem> picked) {
+        if (order.size() != picked.size()) return false;
+        List<BakeryItem.ItemType> remaining = new ArrayList<>();
+        for (BakeryItem b : picked) {
+            remaining.add(b.getType());
+        }
+        for (BakeryItem o : order) {
+            if (!remaining.remove(o.getType())) {
+                return false;
+            }
+        }
+        return remaining.isEmpty();
     }
 
     private void setupMouseControls() {
@@ -181,6 +313,7 @@ public class GamePanel extends JPanel implements ActionListener {
                             onExitToMenu.run();
                         }
                     }
+                    lastFrameNanos = System.nanoTime();
                     repaint();
                     return;
                 }
@@ -190,6 +323,19 @@ public class GamePanel extends JPanel implements ActionListener {
                     isPauseHovered = false;
                     pausePopup.setVisible(true);
                     repaint();
+                    return;
+                }
+
+                for (int i = 0; i < itemSlotBounds.length; i++) {
+                    if (itemSlotBounds[i].contains(e.getPoint())) {
+                        if (!customerQueue.isEmpty() && customerQueue.get(0).getState() == Customer.State.ORDERING) {
+                            selectedItems.add(trayDisplayItems[i]);
+                            trayDisplayItems[i] = new BakeryItem(menuTypes[i]);
+                            checkAndServeOrder();
+                            repaint();
+                        }
+                        return;
+                    }
                 }
             }
         };
@@ -216,23 +362,67 @@ public class GamePanel extends JPanel implements ActionListener {
             drawSamBlink(g2);
         }
 
-        // 3. Warm breathing glow around the left street lantern & counter pendant lamp
+        // 3. Warm lantern glow
         drawLanternGlow(g2, 106, 315, 78);
         drawLanternGlow(g2, 648, 342, 70);
 
-        // 4. Draw all ambient particles (sky leaves, plant leaves, cat Zzzs, bread steam, sparkles)
+        // 4. Ambient particles
         for (AmbientParticle p : ambientParticles) {
             p.draw(g2);
         }
 
-        // 5. Top-Left Pause / Resume Wooden Button
+        // 5. Draw customer queue FIRST so the bottom food boxes appear IN FRONT of them!
+        for (int i = customerQueue.size() - 1; i >= 0; i--) {
+            customerQueue.get(i).draw(g2);
+        }
+
+        // 6. Interactive Bakery Food Boxes
+        drawBakeryFoodBoxes(g2);
+
+        // 7. Floating coin/day feedback text
+        if (!feedbackText.isEmpty()) {
+            g2.setFont(new Font("Arial", Font.BOLD, 22));
+            g2.setColor(new Color(88, 52, 34));
+            g2.drawString(feedbackText, 442, 412);
+            g2.setColor(new Color(255, 232, 110));
+            g2.drawString(feedbackText, 440, 410);
+        }
+
+        // 8. Top-Left Pause / Resume Wooden Button
         drawPauseButton(g2);
 
-        // 6. Top-Right Day & Coin Badges
+        // 9. Top-Right Day & Coin Badges
         drawTopRightHUD(g2);
 
-        // 7. Pause Overlay
+        // 10. Pause Overlay
         pausePopup.draw(g2);
+
+        // Flush graphics buffer immediately on macOS for tear-free, smooth 60fps animation
+        Toolkit.getDefaultToolkit().sync();
+    }
+
+    private void drawBakeryFoodBoxes(Graphics2D g2) {
+        for (int i = 0; i < 4; i++) {
+            Rectangle r = itemSlotBounds[i];
+            boolean isPicked = false;
+            for (BakeryItem picked : selectedItems) {
+                if (picked.getType() == menuTypes[i]) {
+                    isPicked = true;
+                    break;
+                }
+            }
+
+            drawCozyBadgeFrame(g2, r.x, r.y, r.width, r.height, isPicked);
+
+            BakeryItem displayItem = trayDisplayItems[i];
+            displayItem.drawIcon(g2, r.x + r.width / 2, r.y + 34, 46);
+
+            g2.setColor(new Color(88, 52, 34));
+            g2.setFont(new Font("Arial", Font.BOLD, 12));
+            String priceTag = "$" + displayItem.getPrice();
+            int pw = g2.getFontMetrics().stringWidth(priceTag);
+            g2.drawString(priceTag, r.x + (r.width - pw) / 2, r.y + 73);
+        }
     }
 
     private void drawSamBlink(Graphics2D g2) {
