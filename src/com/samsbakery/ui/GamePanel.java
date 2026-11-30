@@ -79,11 +79,11 @@ public class GamePanel extends JPanel implements ActionListener {
     private void setupAmbientAnimations() {
         ambientParticles = new ArrayList<>();
 
-        // 1. Sleeping cat "z z z" (slightly faster float)
+        // 1. Sleeping cat "z z z" floating above the right-side cushion
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.ZZZ, 845, 610, 0.52, 0.0, 15));
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.ZZZ, 855, 592, 0.52, 2.1, 13));
 
-        // 2. Warm bread steam rising from the back bakery shelf (faster curl)
+        // 2. Warm bread steam rising from the back bakery shelf
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 615, 415, 0.68, 0.0, 10));
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 650, 412, 0.62, 1.8, 10));
         ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 682, 416, 0.72, 3.4, 10));
@@ -109,21 +109,17 @@ public class GamePanel extends JPanel implements ActionListener {
         Color brightLeafGreen = new Color(148, 184, 96, 235);
         Color deepVineGreen = new Color(92, 132, 74, 235);
 
-        // Hanging vine next to the door
         ambientParticles.add(new AmbientParticle(386, 352, 0.2, 13, sageGreen));
         ambientParticles.add(new AmbientParticle(408, 385, 1.5, 12, brightLeafGreen));
         ambientParticles.add(new AmbientParticle(394, 412, 2.8, 11, deepVineGreen));
 
-        // Potted plant next to the "Freshly Baked" chalkboard sign
         ambientParticles.add(new AmbientParticle(292, 636, 0.7, 14, brightLeafGreen));
         ambientParticles.add(new AmbientParticle(328, 642, 2.1, 13, sageGreen));
         ambientParticles.add(new AmbientParticle(310, 622, 3.4, 12, brightLeafGreen));
 
-        // Left flowering shrub
         ambientParticles.add(new AmbientParticle(95, 515, 1.1, 13, sageGreen));
         ambientParticles.add(new AmbientParticle(148, 535, 2.5, 12, deepVineGreen));
 
-        // Roofline & right tree leaves
         ambientParticles.add(new AmbientParticle(235, 222, 0.5, 14, brightLeafGreen));
         ambientParticles.add(new AmbientParticle(795, 225, 1.9, 14, sageGreen));
         ambientParticles.add(new AmbientParticle(868, 212, 3.1, 13, brightLeafGreen));
@@ -141,10 +137,9 @@ public class GamePanel extends JPanel implements ActionListener {
     @Override
     public void actionPerformed(ActionEvent e) {
         if (!isPaused) {
-            // Faster global animation clock (0.048 instead of 0.03)
             animTime += 0.048;
 
-            // Sam's natural eye-blink cycle (~every 2.8 seconds)
+            // Sam's eye-blink cycle (~every 1.5 seconds)
             blinkTimer++;
             if (!isSamBlinking && blinkTimer >= 95) {
                 isSamBlinking = true;
