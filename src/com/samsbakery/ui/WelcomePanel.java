@@ -4,6 +4,7 @@ import javax.imageio.ImageIO;
 import javax.swing.JPanel;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -77,7 +78,6 @@ public class WelcomePanel extends JPanel {
             int btnHeight = 74;
             int centerX = (PANEL_WIDTH - btnWidth) / 2;
 
-            // Pulled closer to the bottom of the logo (starts at y = 445, spaced 82px apart)
             playButton = new MenuButton(playImg, centerX, 445, btnWidth, btnHeight);
             settingsButton = new MenuButton(settingsImg, centerX, 527, btnWidth, btnHeight);
             aboutButton = new MenuButton(aboutImg, centerX, 609, btnWidth, btnHeight);
@@ -137,6 +137,7 @@ public class WelcomePanel extends JPanel {
         super.paintComponent(g);
         Graphics2D g2 = (Graphics2D) g;
         g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 
         // 1. Draw blurred background
         if (blurredBg != null) {
@@ -145,7 +146,7 @@ public class WelcomePanel extends JPanel {
             g2.fillRect(0, 0, getWidth(), getHeight());
         }
 
-        // 2. Draw larger centered Logo (520x395 at y = 115)
+        // 2. Draw larger centered Logo
         if (logoImg != null) {
             int logoWidth = 520;
             int logoHeight = 395;
@@ -158,7 +159,16 @@ public class WelcomePanel extends JPanel {
         if (settingsButton != null) settingsButton.draw(g2);
         if (aboutButton != null) aboutButton.draw(g2);
 
-        // 4. Draw Popups on top if active
+        // 4. Subtle Arial footer text at the bottom corners
+        g2.setFont(new Font("Arial", Font.BOLD, 14));
+        g2.setColor(new Color(247, 239, 224, 215));
+        g2.drawString("v1.0  •  CSE Java OOP Project", 24, getHeight() - 20);
+
+        String hint = "Freshly Baked Daily";
+        int hintW = g2.getFontMetrics().stringWidth(hint);
+        g2.drawString(hint, getWidth() - hintW - 24, getHeight() - 20);
+
+        // 5. Draw Popups on top if active
         settingsPopup.draw(g2);
         aboutPopup.draw(g2);
     }
