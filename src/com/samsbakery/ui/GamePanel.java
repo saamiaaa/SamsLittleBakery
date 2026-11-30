@@ -39,12 +39,17 @@ public class GamePanel extends JPanel implements ActionListener {
     private BufferedImage bagEmptyImg;
     private BufferedImage bagFullImg;
 
-    // ENCAPSULATION: Game state variables
+    // ENCAPSULATION: Game state & daily receipt tracking variables
     private int coins;
     private int currentDay;
     private boolean isPaused;
     private boolean isPauseHovered;
     private boolean hasGameStarted;
+
+    private int customersServedToday = 0;
+    private int vipsPleasedToday = 0;
+    private int coinsEarnedToday = 0;
+    private double endOfDayPauseTimer = -1.0;
 
     // Sequential Customer Queue (Day 1 & Day 2 are calm; Rush starts on Day 3+)
     private List<Customer> customerQueue;
@@ -84,6 +89,7 @@ public class GamePanel extends JPanel implements ActionListener {
     private Rectangle pauseBtnBounds;
     private PausePopup pausePopup;
     private InstructionsPopup instructionsPopup;
+    private DaySummaryPopup daySummaryPopup;
     private Runnable onExitToMenu;
 
     public GamePanel(Runnable onExitToMenu) {
@@ -103,6 +109,7 @@ public class GamePanel extends JPanel implements ActionListener {
         this.pauseBtnBounds = new Rectangle(24, 20, 128, 50);
         this.pausePopup = new PausePopup(PANEL_WIDTH, PANEL_HEIGHT);
         this.instructionsPopup = new InstructionsPopup(PANEL_WIDTH, PANEL_HEIGHT);
+        this.daySummaryPopup = new DaySummaryPopup(PANEL_WIDTH, PANEL_HEIGHT);
 
         loadAssets();
         SoundManager.init();
@@ -227,6 +234,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
     public void addCoins(int amount) {
         this.coins += amount;
+        this.coinsEarnedToday += amount;
         repaint();
     }
 
@@ -257,7 +265,7 @@ public class GamePanel extends JPanel implements ActionListener {
                 if (feedbackSeconds <= 0) feedbackText = "";
             }
 
-            if (hasGameStarted) {
+            if (hasGameStarted && !daySummaryPopup.isVisible()) {
                 if (customerQueue.size() < getAllowedQueueCapacity() && totalCustomersSpawned < customersPerDay) {
                     spawnCountdownSeconds -= dt;
                     if (spawnCountdownSeconds <= 0) {
@@ -285,14 +293,25 @@ public class GamePanel extends JPanel implements ActionListener {
                     }
                 }
 
+                // Pause briefly after the final customer leaves, then show the End-of-Day Receipt!
                 if (customerQueue.isEmpty() && totalCustomersSpawned >= customersPerDay) {
-                    currentDay++;
-                    totalCustomersSpawned = 0;
-                    customersCompletedToday = 0;
-                    customersPerDay = (currentDay <= 2) ? 6 : 9;
-                    spawnCountdownSeconds = 2.2;
-                    feedbackText = (currentDay == 3) ? "Day 3: Rush Hour!" : "Day " + currentDay + " Started!";
-                    feedbackSeconds = 2.4;
+                    if (endOfDayPauseTimer < 0) {
+                        endOfDayPauseTimer = 0.85;
+                    } else {
+                        endOfDayPauseTimer -= dt;
+                        if (endOfDayPauseTimer <= 0) {
+                            endOfDayPauseTimer = -1.0;
+                            SoundManager.playCashSound();
+                            daySummaryPopup.show(
+                                currentDay,
+                                customersServedToday,
+                                customersPerDay,
+                                vipsPleasedToday,
+                                coinsEarnedToday,
+                                coins
+                            );
+                        }
+                    }
                 }
             }
 
@@ -301,6 +320,21 @@ public class GamePanel extends JPanel implements ActionListener {
             }
             repaint();
         }
+    }
+
+    private void startNextDay() {
+        currentDay++;
+        totalCustomersSpawned = 0;
+        customersCompletedToday = 0;
+        customersServedToday = 0;
+        vipsPleasedToday = 0;
+        coinsEarnedToday = 0;
+        customersPerDay = (currentDay <= 2) ? 6 : 9;
+        spawnCountdownSeconds = 2.0;
+        bagItems.clear();
+
+        feedbackText = (currentDay == 3) ? "Day 3: Rush Hour!" : "Day " + currentDay + " Started!";
+        feedbackSeconds = 2.4;
     }
 
     private void deliverBagToFrontCustomer() {
@@ -316,8 +350,10 @@ public class GamePanel extends JPanel implements ActionListener {
 
             front.leaveHappy();
             customersCompletedToday++;
+            customersServedToday++;
 
-            if (tip > 1) {
+            if (front instanceof VipCustomer) {
+                vipsPleasedToday++;
                 feedbackText = "VIP Bonus! +$" + earned + "!";
             } else {
                 feedbackText = "+$" + earned + " Coins!";
@@ -348,6 +384,12 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
+                if (daySummaryPopup.isVisible()) {
+                    daySummaryPopup.handleMouseMove(e.getPoint());
+                    repaint();
+                    return;
+                }
+
                 if (!pausePopup.isVisible()) {
                     boolean pauseHov = pauseBtnBounds.contains(e.getPoint());
                     boolean leftHov = leftArrowBounds.contains(e.getPoint());
@@ -363,9 +405,9 @@ public class GamePanel extends JPanel implements ActionListener {
 
             @Override
             public void mousePressed(MouseEvent e) {
-                if (instructionsPopup.isVisible() || pausePopup.isVisible() || isPaused) return;
+                if (instructionsPopup.isVisible() || daySummaryPopup.isVisible()
+                        || pausePopup.isVisible() || isPaused) return;
 
-                // Grab filled Shopping Bag from its box
                 if (!bagItems.isEmpty() && bagBoxBounds.contains(e.getPoint())) {
                     isDraggingBag = true;
                     dragCursorPoint = e.getPoint();
@@ -373,7 +415,6 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
-                // Grab a pastry from one of the 4 visible carousel boxes
                 for (int i = 0; i < itemSlotBounds.length; i++) {
                     if (itemSlotBounds[i].contains(e.getPoint())) {
                         draggedItem = allMenuItems[trayScrollOffset + i];
@@ -394,7 +435,6 @@ public class GamePanel extends JPanel implements ActionListener {
 
             @Override
             public void mouseReleased(MouseEvent e) {
-                // Drop dragged pastry into the Shopping Bag box
                 if (draggedItem != null) {
                     Rectangle generousBagDrop = new Rectangle(bagBoxBounds.x - 14, bagBoxBounds.y - 16,
                                                               bagBoxBounds.width + 28, bagBoxBounds.height + 28);
@@ -410,7 +450,6 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
-                // Drop dragged filled Shopping Bag onto the customer
                 if (isDraggingBag) {
                     if (!customerQueue.isEmpty()) {
                         Customer front = customerQueue.get(0);
@@ -427,6 +466,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
             @Override
             public void mouseClicked(MouseEvent e) {
+                // 1. Initial Start Instructions Popup
                 if (instructionsPopup.isVisible()) {
                     if (instructionsPopup.handleClick(e.getPoint())) {
                         SoundManager.playClickSound();
@@ -438,6 +478,18 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
+                // 2. End-of-Day Summary Receipt Popup ("Start Day X" button)
+                if (daySummaryPopup.isVisible()) {
+                    if (daySummaryPopup.handleClick(e.getPoint())) {
+                        SoundManager.playClickSound();
+                        startNextDay();
+                        lastFrameNanos = System.nanoTime();
+                    }
+                    repaint();
+                    return;
+                }
+
+                // 3. Pause Popup
                 if (pausePopup.isVisible()) {
                     SoundManager.playClickSound();
                     pausePopup.handleClick(e.getPoint());
@@ -454,6 +506,7 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
+                // 4. Top-Left Pause Button
                 if (pauseBtnBounds.contains(e.getPoint())) {
                     SoundManager.playClickSound();
                     isPaused = true;
@@ -463,6 +516,7 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
+                // 5. Left Arrow (<)
                 if (leftArrowBounds.contains(e.getPoint())) {
                     if (trayScrollOffset > 0) {
                         SoundManager.playClickSound();
@@ -472,6 +526,7 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
+                // 6. Right Arrow (>)
                 if (rightArrowBounds.contains(e.getPoint())) {
                     if (trayScrollOffset < allMenuItems.length - 4) {
                         SoundManager.playClickSound();
@@ -481,6 +536,7 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
+                // 7. Clear Bag Button
                 if (!bagItems.isEmpty() && clearBagBounds.contains(e.getPoint())) {
                     SoundManager.playClickSound();
                     bagItems.clear();
@@ -555,18 +611,19 @@ public class GamePanel extends JPanel implements ActionListener {
         // 11. Automatic Start Instructions Popup
         instructionsPopup.draw(g2, getWidth(), getHeight());
 
-        // 12. Pause Overlay
+        // 12. End-of-Day Summary Receipt Popup
+        daySummaryPopup.draw(g2, getWidth(), getHeight());
+
+        // 13. Pause Overlay
         pausePopup.draw(g2);
 
         Toolkit.getDefaultToolkit().sync();
     }
 
     private void drawBakeryTrayAndBag(Graphics2D g2) {
-        // Left Arrow (<)
         boolean canScrollLeft = trayScrollOffset > 0;
         drawScrollArrowButton(g2, leftArrowBounds, true, canScrollLeft, isLeftArrowHovered && canScrollLeft);
 
-        // 4 Visible Food Boxes
         for (int i = 0; i < 4; i++) {
             int menuIndex = trayScrollOffset + i;
             BakeryItem displayItem = allMenuItems[menuIndex];
@@ -583,11 +640,9 @@ public class GamePanel extends JPanel implements ActionListener {
             g2.drawString(priceTag, r.x + (r.width - pw) / 2, r.y + 73);
         }
 
-        // Right Arrow (>)
         boolean canScrollRight = trayScrollOffset < allMenuItems.length - 4;
         drawScrollArrowButton(g2, rightArrowBounds, false, canScrollRight, isRightArrowHovered && canScrollRight);
 
-        // Matching Shopping Bag Box right beside the carousel
         boolean hasItems = !bagItems.isEmpty();
         drawCozyBadgeFrame(g2, bagBoxBounds.x, bagBoxBounds.y, bagBoxBounds.width, bagBoxBounds.height, hasItems && !isDraggingBag);
 
@@ -604,14 +659,12 @@ public class GamePanel extends JPanel implements ActionListener {
             }
         }
 
-        // Clean label at bottom of the Bag Box
         g2.setColor(hasItems ? new Color(118, 168, 86) : new Color(138, 96, 68));
         g2.setFont(new Font("Arial", Font.BOLD, 11));
         String bagLabel = hasItems ? ("Bag (" + bagItems.size() + ")") : "Bag";
         int lw = g2.getFontMetrics().stringWidth(bagLabel);
         g2.drawString(bagLabel, bagBoxBounds.x + (bagBoxBounds.width - lw) / 2, bagBoxBounds.y + 73);
 
-        // Neat "Clear" button right beside the Bag Box when packed
         if (hasItems && !isDraggingBag) {
             drawCozyBadgeFrame(g2, clearBagBounds.x, clearBagBounds.y, clearBagBounds.width, clearBagBounds.height, false);
             g2.setColor(new Color(168, 76, 68));
