@@ -2,7 +2,7 @@ package com.samsbakery.model;
 
 import java.util.Random;
 
-// INHERITANCE & POLYMORPHISM: Uses all 5 pixel-art customer sprites in a smooth Day 1 sequence
+// INHERITANCE & POLYMORPHISM: Standard customer ordering 1-2 items with +$1 tip
 public class RegularCustomer extends Customer {
     private static final String[] CUSTOMER_SPRITES = {
         "assets/cust_schoolgirl.png",
@@ -24,11 +24,12 @@ public class RegularCustomer extends Customer {
             CUSTOMER_TITLES[sequenceIndex % CUSTOMER_TITLES.length],
             -145 - (queueSlot * 120),
             queueSlot,
-            (day == 1) ? 165.0 : 210.0 // Smooth 165 px/sec brisk cozy walk on Day 1
+            (day == 1) ? 165.0 : 210.0
         );
         this.orderItemCount = (sequenceIndex % 2 == 0) ? 1 : 2;
-        this.order.clear();
+        this.remainingOrder.clear();
         generateOrder();
+        recalculateOrderValue();
     }
 
     @Override
@@ -37,7 +38,7 @@ public class RegularCustomer extends Customer {
         BakeryItem.ItemType[] menu = BakeryItem.ItemType.values();
         int count = (orderItemCount > 0) ? orderItemCount : 1;
         for (int i = 0; i < count; i++) {
-            order.add(new BakeryItem(menu[rand.nextInt(menu.length)]));
+            remainingOrder.add(new BakeryItem(menu[rand.nextInt(menu.length)]));
         }
     }
 

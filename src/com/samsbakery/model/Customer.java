@@ -5,6 +5,7 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -12,15 +13,16 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-// INHERITANCE & ABSTRACTION: Smooth delta-time walking & grounded feet at GROUND_Y = 786
+// INHERITANCE & ABSTRACTION: Base class for RegularCustomer and VipCustomer
 public abstract class Customer extends Entity {
     public enum State { WALKING_IN, WAITING_IN_QUEUE, ORDERING, LEAVING_HAPPY, LEAVING_SAD }
 
     protected State state;
     protected double targetX;
     protected int queueSlot;
-    protected double walkSpeed; // Pixels per second (frame-rate independent!)
-    protected List<BakeryItem> order;
+    protected double walkSpeed;
+    protected List<BakeryItem> remainingOrder;
+    protected int totalOrderValue;
 
     protected BufferedImage sprite;
     protected String customerTitle;
@@ -28,7 +30,6 @@ public abstract class Customer extends Entity {
     protected double bobOffset;
     protected double walkTilt;
 
-    // Lowered +20px onto the main cobblestone foreground path
     public static final int GROUND_Y = 786;
     public static final int TARGET_VISIBLE_HEIGHT = 212;
 
@@ -39,10 +40,18 @@ public abstract class Customer extends Entity {
         this.targetX = calculateSlotX(queueSlot);
         this.walkSpeed = walkSpeedPerSec;
         this.state = State.WALKING_IN;
-        this.order = new ArrayList<>();
+        this.remainingOrder = new ArrayList<>();
 
         loadAndTrimSprite(imagePath);
         generateOrder();
+        recalculateOrderValue();
+    }
+
+    protected void recalculateOrderValue() {
+        totalOrderValue = 0;
+        for (BakeryItem item : remainingOrder) {
+            totalOrderValue += item.getPrice();
+        }
     }
 
     private void loadAndTrimSprite(String path) {
@@ -79,7 +88,6 @@ public abstract class Customer extends Entity {
     }
 
     public static double calculateSlotX(int slot) {
-        // Slot 0 = right in front of Sam (x = 435), Slots 1..3 = neat rush-hour queue behind!
         return 435.0 - (slot * 115.0);
     }
 
@@ -91,12 +99,39 @@ public abstract class Customer extends Entity {
         }
     }
 
+    // POLYMORPHISM: Overridden by RegularCustomer and VipCustomer
     protected abstract void generateOrder();
     public abstract int calculateTip();
 
-    public List<BakeryItem> getOrder() { return order; }
+    // Optional hooks overridden by VipCustomer for crown & patience timer
+    protected void drawHeadAccessory(Graphics2D g2, int centerX, int topHeadY) {}
+    protected double getPatienceRatio() { return -1.0; } // -1 means no patience bar
+
+    public List<BakeryItem> getRemainingOrder() { return remainingOrder; }
+    public int getTotalOrderValue() { return totalOrderValue; }
     public State getState() { return state; }
     public int getQueueSlot() { return queueSlot; }
+
+    // Delivers a single item (by drag-and-drop or click): returns true if it matched an ordered item
+    public boolean deliverItem(BakeryItem item) {
+        if (state != State.ORDERING) return false;
+        for (int i = 0; i < remainingOrder.size(); i++) {
+            if (remainingOrder.get(i).getType() == item.getType()) {
+                remainingOrder.remove(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean isOrderComplete() {
+        return remainingOrder.isEmpty();
+    }
+
+    // Generous drop hitbox covering both the customer and their speech bubble
+    public Rectangle getDropZoneBounds() {
+        return new Rectangle((int) x - 25, (int) y - 105, width + 50, height + 105);
+    }
 
     public void leaveStore(boolean happy) {
         this.state = happy ? State.LEAVING_HAPPY : State.LEAVING_SAD;
@@ -106,11 +141,9 @@ public abstract class Customer extends Entity {
         return x > 1080;
     }
 
-    // Frame-rate independent smooth movement using exact elapsed seconds (dt)
     public void updateWithDelta(double dt, double totalTime) {
         if (state == State.WALKING_IN) {
             double distRemaining = targetX - x;
-            // Smooth deceleration as the customer approaches their stopping spot
             double speedFactor = (distRemaining < 55.0) ? Math.max(0.35, distRemaining / 55.0) : 1.0;
             x += walkSpeed * speedFactor * dt;
 
@@ -145,11 +178,11 @@ public abstract class Customer extends Entity {
         double drawX = x;
         double drawY = y - bobOffset;
 
-        // 1. Cobblestone ground shadow right under their shoes at GROUND_Y (786)
+        // 1. Cobblestone ground shadow
         g2.setColor(new Color(45, 25, 15, 80));
         g2.fillOval((int) Math.round(drawX + width / 6.0), GROUND_Y - 8, (width * 2) / 3, 14);
 
-        // 2. Sub-pixel smooth AffineTransform drawing (eliminates integer jitter while walking!)
+        // 2. Customer sprite
         if (sprite != null) {
             AffineTransform old = g2.getTransform();
             g2.translate(drawX + width / 2.0, drawY + height / 2.0);
@@ -158,21 +191,25 @@ public abstract class Customer extends Entity {
             g2.setTransform(old);
         }
 
-        // 3. Speech bubble above the front customer's head
         int centerX = (int) Math.round(drawX + width / 2.0);
         int topHeadY = (int) Math.round(drawY);
 
+        // 3. Polymorphic head accessory (e.g., VIP Golden Crown!)
+        drawHeadAccessory(g2, centerX, topHeadY);
+
+        // 4. Order speech bubble (shifted slightly higher if wearing a crown)
+        int bubbleAnchorY = (getPatienceRatio() >= 0) ? topHeadY - 24 : topHeadY - 8;
         if (state == State.ORDERING) {
-            drawOrderBubble(g2, centerX, topHeadY - 8);
+            drawOrderBubble(g2, centerX, bubbleAnchorY);
         } else if (state == State.LEAVING_HAPPY) {
-            drawReactionBadge(g2, centerX, topHeadY - 10, "♥", new Color(224, 88, 102));
+            drawReactionBadge(g2, centerX, bubbleAnchorY, "♥", new Color(224, 88, 102));
         } else if (state == State.LEAVING_SAD) {
-            drawReactionBadge(g2, centerX, topHeadY - 10, "?", new Color(138, 92, 68));
+            drawReactionBadge(g2, centerX, bubbleAnchorY, "?", new Color(138, 92, 68));
         }
     }
 
     private void drawOrderBubble(Graphics2D g2, int centerX, int bottomY) {
-        int itemCount = order.size();
+        int itemCount = Math.max(1, remainingOrder.size());
         int bubbleW = Math.max(108, itemCount * 56 + 26);
         int bubbleH = 76;
         int bx = centerX - bubbleW / 2;
@@ -195,9 +232,30 @@ public abstract class Customer extends Entity {
         g2.drawLine(centerX - 8, by + bubbleH + 1, centerX, by + bubbleH + 10);
         g2.drawLine(centerX + 8, by + bubbleH + 1, centerX, by + bubbleH + 10);
 
-        int startX = bx + (bubbleW - (itemCount * 54)) / 2 + 27;
-        for (int i = 0; i < itemCount; i++) {
-            BakeryItem item = order.get(i);
+        // Patience Timer Bar above the speech bubble (for VIP Customers!)
+        double patience = getPatienceRatio();
+        if (patience >= 0) {
+            int barW = bubbleW - 12;
+            int barH = 9;
+            int barX = bx + 6;
+            int barY = by - 16;
+
+            g2.setColor(new Color(78, 44, 28));
+            g2.fillRoundRect(barX - 2, barY - 2, barW + 4, barH + 4, 8, 8);
+            g2.setColor(new Color(235, 222, 198));
+            g2.fillRoundRect(barX, barY, barW, barH, 6, 6);
+
+            Color fill = (patience > 0.5) ? new Color(114, 178, 92)
+                       : (patience > 0.25) ? new Color(238, 178, 62)
+                       : new Color(218, 84, 78);
+            g2.setColor(fill);
+            g2.fillRoundRect(barX, barY, Math.max(4, (int) (barW * patience)), barH, 6, 6);
+        }
+
+        // Remaining ordered items inside the bubble
+        int startX = bx + (bubbleW - (remainingOrder.size() * 54)) / 2 + 27;
+        for (int i = 0; i < remainingOrder.size(); i++) {
+            BakeryItem item = remainingOrder.get(i);
             int iconX = startX + i * 54;
             item.drawIcon(g2, iconX, by + 30, 40);
 
