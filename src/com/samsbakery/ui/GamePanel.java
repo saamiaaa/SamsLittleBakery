@@ -1,7 +1,9 @@
 package com.samsbakery.ui;
 
+import com.samsbakery.model.AmbientParticle;
 import javax.imageio.ImageIO;
 import javax.swing.JPanel;
+import javax.swing.Timer;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -9,15 +11,20 @@ import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.RadialGradientPaint;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 
-public class GamePanel extends JPanel {
+public class GamePanel extends JPanel implements ActionListener {
     public static final int PANEL_WIDTH = 1000;
     public static final int PANEL_HEIGHT = 800;
 
@@ -28,6 +35,11 @@ public class GamePanel extends JPanel {
     private int currentDay;
     private boolean isPaused;
     private boolean isPauseHovered;
+
+    // Animation state (ArrayList of AmbientParticle objects)
+    private Timer animationTimer;
+    private double animTime = 0.0;
+    private ArrayList<AmbientParticle> ambientParticles;
 
     private Rectangle pauseBtnBounds;
     private PausePopup pausePopup;
@@ -42,12 +54,16 @@ public class GamePanel extends JPanel {
         this.isPaused = false;
         this.isPauseHovered = false;
 
-        // Top-left cozy wooden button bounds
         this.pauseBtnBounds = new Rectangle(24, 20, 128, 50);
         this.pausePopup = new PausePopup(PANEL_WIDTH, PANEL_HEIGHT);
 
         loadAssets();
+        setupAmbientAnimations();
         setupMouseControls();
+
+        // 60 FPS Timer (~16ms per frame)
+        animationTimer = new Timer(16, this);
+        animationTimer.start();
     }
 
     private void loadAssets() {
@@ -59,6 +75,26 @@ public class GamePanel extends JPanel {
         }
     }
 
+    private void setupAmbientAnimations() {
+        ambientParticles = new ArrayList<>();
+
+        // 1. Sleeping cat "z z z" floating above the right-side cushion
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.ZZZ, 845, 610, 0.35, 0.0, 15));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.ZZZ, 855, 592, 0.35, 2.1, 13));
+
+        // 2. Warm bread steam rising from the back bakery shelf
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 615, 415, 0.45, 0.0, 10));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 650, 412, 0.40, 1.8, 10));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 682, 416, 0.48, 3.4, 10));
+
+        // 3. Sunlit golden dust motes drifting lazily across the storefront
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 180, 260, 0.25, 0.4, 5));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 320, 420, 0.20, 1.9, 4));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 760, 240, 0.28, 2.7, 5));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 890, 360, 0.22, 4.1, 4));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 490, 310, 0.18, 5.2, 4));
+    }
+
     public void addCoins(int amount) {
         this.coins += amount;
         repaint();
@@ -67,6 +103,18 @@ public class GamePanel extends JPanel {
     public int getCoins() { return coins; }
     public int getCurrentDay() { return currentDay; }
     public boolean isPaused() { return isPaused; }
+
+    @Override
+    public void actionPerformed(ActionEvent e) {
+        // Freeze animations cleanly while the game is paused!
+        if (!isPaused) {
+            animTime += 0.03;
+            for (AmbientParticle p : ambientParticles) {
+                p.update(animTime);
+            }
+            repaint();
+        }
+    }
 
     private void setupMouseControls() {
         MouseAdapter adapter = new MouseAdapter() {
@@ -123,14 +171,40 @@ public class GamePanel extends JPanel {
             g2.drawImage(bakeryBg, 0, 0, getWidth(), getHeight(), null);
         }
 
-        // 2. Top-Left Pause / Resume Wooden Button
+        // 2. Warm breathing glow around the left street lantern & counter pendant lamp
+        drawLanternGlow(g2, 106, 315, 78);
+        drawLanternGlow(g2, 648, 342, 70);
+
+        // 3. Draw all ambient particles (cat Zzzs, bread steam, sun motes)
+        for (AmbientParticle p : ambientParticles) {
+            p.draw(g2);
+        }
+
+        // 4. Top-Left Pause / Resume Wooden Button
         drawPauseButton(g2);
 
-        // 3. Top-Right Day & Coin Badges
+        // 5. Top-Right Day & Coin Badges
         drawTopRightHUD(g2);
 
-        // 4. Pause Overlay
+        // 6. Pause Overlay
         pausePopup.draw(g2);
+    }
+
+    private void drawLanternGlow(Graphics2D g2, float centerX, float centerY, float baseRadius) {
+        // Gentle sine-wave pulse so the lantern light flickers softly
+        float pulse = (float) (Math.sin(animTime * 2.2) * 6.0);
+        float radius = baseRadius + pulse;
+        int alpha = (int) (42 + Math.sin(animTime * 2.2) * 12);
+
+        Point2D center = new Point2D.Float(centerX, centerY);
+        float[] dist = {0.0f, 1.0f};
+        Color[] colors = {
+            new Color(255, 226, 130, alpha),
+            new Color(255, 210, 100, 0)
+        };
+
+        g2.setPaint(new RadialGradientPaint(center, radius, dist, colors));
+        g2.fillOval((int) (centerX - radius), (int) (centerY - radius), (int) (radius * 2), (int) (radius * 2));
     }
 
     private void drawPauseButton(Graphics2D g2) {
@@ -142,7 +216,6 @@ public class GamePanel extends JPanel {
 
         drawCozyBadgeFrame(g2, x, y, w, h, isPauseHovered);
 
-        // Draw cute wooden pause bars or play triangle icon
         g2.setColor(new Color(148, 88, 54));
         if (isPaused) {
             int[] px = {x + 22, x + 22, x + 34};
@@ -163,88 +236,75 @@ public class GamePanel extends JPanel {
         int badgeHeight = 50;
         int topY = 20;
 
-        // --- 1. RIGHTMOST BADGE: COINS ---
+        // Rightmost badge: Coins
         int coinWidth = 136;
         int coinX = getWidth() - coinWidth - 24;
         drawCozyBadgeFrame(g2, coinX, topY, coinWidth, badgeHeight, false);
 
-        // Cute layered gold coin icon
         int cx = coinX + 18;
         int cy = topY + 12;
-        g2.setColor(new Color(176, 114, 28)); // Coin outer rim
+        g2.setColor(new Color(176, 114, 28));
         g2.fillOval(cx, cy, 26, 26);
-        g2.setColor(new Color(248, 198, 68)); // Bright gold body
+        g2.setColor(new Color(248, 198, 68));
         g2.fillOval(cx + 2, cy + 2, 22, 22);
-        g2.setColor(new Color(255, 232, 138)); // Top-left shine arc
+        g2.setColor(new Color(255, 232, 138));
         g2.fillOval(cx + 5, cy + 4, 8, 5);
 
         g2.setColor(new Color(148, 92, 22));
         g2.setFont(new Font("Arial", Font.BOLD, 14));
         g2.drawString("$", cx + 9, cy + 18);
 
-        // Coin count nicely centered in the remaining space
         g2.setColor(new Color(88, 52, 34));
         g2.setFont(new Font("Arial", Font.BOLD, 19));
         String coinStr = String.valueOf(coins);
         int coinTextW = g2.getFontMetrics().stringWidth(coinStr);
         g2.drawString(coinStr, coinX + 52 + (68 - coinTextW) / 2, topY + 32);
 
-        // --- 2. LEFT OF COIN BADGE: DAY BADGE ---
+        // Day badge
         int dayWidth = 132;
         int dayX = coinX - dayWidth - 14;
         drawCozyBadgeFrame(g2, dayX, topY, dayWidth, badgeHeight, false);
 
-        // Cute mini calendar icon with terracotta-red top header
         int calX = dayX + 18;
         int calY = topY + 13;
         g2.setColor(new Color(110, 68, 46));
         g2.fillRoundRect(calX - 1, calY - 1, 24, 24, 5, 5);
         g2.setColor(new Color(255, 252, 245));
         g2.fillRoundRect(calX, calY, 22, 22, 4, 4);
-        g2.setColor(new Color(204, 96, 82)); // Cute warm red top bar
+        g2.setColor(new Color(204, 96, 82));
         g2.fillRoundRect(calX, calY, 22, 7, 4, 4);
         g2.fillRect(calX, calY + 4, 22, 3);
-        // Tiny calendar rings
         g2.setColor(new Color(95, 58, 38));
         g2.fillRect(calX + 5, calY - 2, 3, 4);
         g2.fillRect(calX + 14, calY - 2, 3, 4);
 
-        // Day text
         g2.setColor(new Color(88, 52, 34));
         g2.setFont(new Font("Arial", Font.BOLD, 18));
         g2.drawString("Day " + currentDay, dayX + 50, topY + 32);
     }
 
-    // Reusable 3D Wooden & Cream Parchment Frame with Brass Corner Rivets
     private void drawCozyBadgeFrame(Graphics2D g2, int x, int y, int w, int h, boolean highlighted) {
-        // 1. Soft drop shadow
         g2.setColor(new Color(45, 25, 15, 75));
         g2.fillRoundRect(x - 2, y + 2, w + 4, h + 4, 14, 14);
 
-        // 2. Outer dark chocolate pixel border
         g2.setColor(new Color(78, 44, 28));
         g2.fillRoundRect(x - 4, y - 4, w + 8, h + 8, 14, 14);
 
-        // 3. Warm mahogany wooden frame
         g2.setColor(new Color(146, 92, 58));
         g2.fillRoundRect(x - 2, y - 2, w + 4, h + 4, 11, 11);
 
-        // 4. Top wooden bevel highlight
         g2.setColor(new Color(184, 124, 84));
         g2.fillRect(x + 4, y - 2, w - 8, 2);
 
-        // 5. Cream parchment interior with subtle warm gradient
         Color topCream = highlighted ? new Color(255, 250, 240) : new Color(250, 243, 230);
         Color botCream = highlighted ? new Color(247, 236, 216) : new Color(238, 226, 205);
         g2.setPaint(new GradientPaint(x, y, topCream, x, y + h, botCream));
         g2.fillRoundRect(x, y, w, h, 8, 8);
 
-        // 6. Subtle inner parchment line
         g2.setColor(new Color(212, 192, 162));
         g2.setStroke(new BasicStroke(1.5f));
         g2.drawRoundRect(x + 3, y + 3, w - 6, h - 6, 6, 6);
 
-        // 7. Golden brass corner brackets with tiny dark rivet dots
         drawCornerBracket(g2, x - 2, y - 2);
         drawCornerBracket(g2, x + w - 7, y - 2);
         drawCornerBracket(g2, x - 2, y + h - 7);
@@ -256,6 +316,6 @@ public class GamePanel extends JPanel {
         g2.fillRect(bx, by, 9, 9);
         g2.setColor(new Color(115, 74, 38));
         g2.drawRect(bx, by, 9, 9);
-        g2.fillRect(bx + 4, by + 4, 2, 2); // Tiny brass pin
+        g2.fillRect(bx + 4, by + 4, 2, 2);
     }
 }
