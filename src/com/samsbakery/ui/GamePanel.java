@@ -36,9 +36,11 @@ public class GamePanel extends JPanel implements ActionListener {
     private boolean isPaused;
     private boolean isPauseHovered;
 
-    // Animation state (ArrayList of AmbientParticle objects)
+    // Animation & Sam's Blink state
     private Timer animationTimer;
     private double animTime = 0.0;
+    private int blinkTimer = 0;
+    private boolean isSamBlinking = false;
     private ArrayList<AmbientParticle> ambientParticles;
 
     private Rectangle pauseBtnBounds;
@@ -61,7 +63,6 @@ public class GamePanel extends JPanel implements ActionListener {
         setupAmbientAnimations();
         setupMouseControls();
 
-        // 60 FPS Timer (~16ms per frame)
         animationTimer = new Timer(16, this);
         animationTimer.start();
     }
@@ -78,21 +79,54 @@ public class GamePanel extends JPanel implements ActionListener {
     private void setupAmbientAnimations() {
         ambientParticles = new ArrayList<>();
 
-        // 1. Sleeping cat "z z z" floating above the right-side cushion
-        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.ZZZ, 845, 610, 0.35, 0.0, 15));
-        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.ZZZ, 855, 592, 0.35, 2.1, 13));
+        // 1. Sleeping cat "z z z" (slightly faster float)
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.ZZZ, 845, 610, 0.52, 0.0, 15));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.ZZZ, 855, 592, 0.52, 2.1, 13));
 
-        // 2. Warm bread steam rising from the back bakery shelf
-        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 615, 415, 0.45, 0.0, 10));
-        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 650, 412, 0.40, 1.8, 10));
-        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 682, 416, 0.48, 3.4, 10));
+        // 2. Warm bread steam rising from the back bakery shelf (faster curl)
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 615, 415, 0.68, 0.0, 10));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 650, 412, 0.62, 1.8, 10));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.STEAM, 682, 416, 0.72, 3.4, 10));
 
-        // 3. Sunlit golden dust motes drifting lazily across the storefront
-        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 180, 260, 0.25, 0.4, 5));
-        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 320, 420, 0.20, 1.9, 4));
-        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 760, 240, 0.28, 2.7, 5));
-        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 890, 360, 0.22, 4.1, 4));
-        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 490, 310, 0.18, 5.2, 4));
+        // 3. Sunlit golden dust motes
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 180, 260, 0.38, 0.4, 5));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 320, 420, 0.32, 1.9, 4));
+        ambientParticles.add(new AmbientParticle(AmbientParticle.Type.SPARKLE, 760, 240, 0.42, 2.7, 5));
+
+        // 4. Autumn leaves floating briskly across the sky
+        Color goldLeaf = new Color(236, 178, 72, 235);
+        Color orangeLeaf = new Color(224, 122, 68, 235);
+        Color redLeaf = new Color(198, 88, 74, 230);
+
+        ambientParticles.add(new AmbientParticle(80, 55, 1.05, 0.36, 0.0, 14, goldLeaf));
+        ambientParticles.add(new AmbientParticle(340, 35, 0.90, 0.30, 1.7, 12, orangeLeaf));
+        ambientParticles.add(new AmbientParticle(620, 75, 1.15, 0.40, 3.2, 13, redLeaf));
+        ambientParticles.add(new AmbientParticle(830, 45, 0.85, 0.32, 4.5, 14, goldLeaf));
+        ambientParticles.add(new AmbientParticle(210, 120, 0.98, 0.35, 5.4, 11, orangeLeaf));
+
+        // 5. Swaying green leaves on the bakery plants, hanging vines, and roof foliage
+        Color sageGreen = new Color(118, 156, 86, 235);
+        Color brightLeafGreen = new Color(148, 184, 96, 235);
+        Color deepVineGreen = new Color(92, 132, 74, 235);
+
+        // Hanging vine next to the door
+        ambientParticles.add(new AmbientParticle(386, 352, 0.2, 13, sageGreen));
+        ambientParticles.add(new AmbientParticle(408, 385, 1.5, 12, brightLeafGreen));
+        ambientParticles.add(new AmbientParticle(394, 412, 2.8, 11, deepVineGreen));
+
+        // Potted plant next to the "Freshly Baked" chalkboard sign
+        ambientParticles.add(new AmbientParticle(292, 636, 0.7, 14, brightLeafGreen));
+        ambientParticles.add(new AmbientParticle(328, 642, 2.1, 13, sageGreen));
+        ambientParticles.add(new AmbientParticle(310, 622, 3.4, 12, brightLeafGreen));
+
+        // Left flowering shrub
+        ambientParticles.add(new AmbientParticle(95, 515, 1.1, 13, sageGreen));
+        ambientParticles.add(new AmbientParticle(148, 535, 2.5, 12, deepVineGreen));
+
+        // Roofline & right tree leaves
+        ambientParticles.add(new AmbientParticle(235, 222, 0.5, 14, brightLeafGreen));
+        ambientParticles.add(new AmbientParticle(795, 225, 1.9, 14, sageGreen));
+        ambientParticles.add(new AmbientParticle(868, 212, 3.1, 13, brightLeafGreen));
     }
 
     public void addCoins(int amount) {
@@ -106,9 +140,20 @@ public class GamePanel extends JPanel implements ActionListener {
 
     @Override
     public void actionPerformed(ActionEvent e) {
-        // Freeze animations cleanly while the game is paused!
         if (!isPaused) {
-            animTime += 0.03;
+            // Faster global animation clock (0.048 instead of 0.03)
+            animTime += 0.048;
+
+            // Sam's natural eye-blink cycle (~every 2.8 seconds)
+            blinkTimer++;
+            if (!isSamBlinking && blinkTimer >= 95) {
+                isSamBlinking = true;
+                blinkTimer = 0;
+            } else if (isSamBlinking && blinkTimer >= 8) {
+                isSamBlinking = false;
+                blinkTimer = 0;
+            }
+
             for (AmbientParticle p : ambientParticles) {
                 p.update(animTime);
             }
@@ -171,30 +216,52 @@ public class GamePanel extends JPanel implements ActionListener {
             g2.drawImage(bakeryBg, 0, 0, getWidth(), getHeight(), null);
         }
 
-        // 2. Warm breathing glow around the left street lantern & counter pendant lamp
+        // 2. Sam's blinking eyes overlay
+        if (isSamBlinking) {
+            drawSamBlink(g2);
+        }
+
+        // 3. Warm breathing glow around the left street lantern & counter pendant lamp
         drawLanternGlow(g2, 106, 315, 78);
         drawLanternGlow(g2, 648, 342, 70);
 
-        // 3. Draw all ambient particles (cat Zzzs, bread steam, sun motes)
+        // 4. Draw all ambient particles (sky leaves, plant leaves, cat Zzzs, bread steam, sparkles)
         for (AmbientParticle p : ambientParticles) {
             p.draw(g2);
         }
 
-        // 4. Top-Left Pause / Resume Wooden Button
+        // 5. Top-Left Pause / Resume Wooden Button
         drawPauseButton(g2);
 
-        // 5. Top-Right Day & Coin Badges
+        // 6. Top-Right Day & Coin Badges
         drawTopRightHUD(g2);
 
-        // 6. Pause Overlay
+        // 7. Pause Overlay
         pausePopup.draw(g2);
     }
 
+    private void drawSamBlink(Graphics2D g2) {
+        Color skinTone = new Color(246, 207, 185);
+        if (bakeryBg != null) {
+            int sampleX = (int) (569.0 / PANEL_WIDTH * bakeryBg.getWidth());
+            int sampleY = (int) (455.0 / PANEL_HEIGHT * bakeryBg.getHeight());
+            skinTone = new Color(bakeryBg.getRGB(sampleX, sampleY));
+        }
+
+        g2.setColor(skinTone);
+        g2.fillRoundRect(548, 445, 13, 13, 4, 4);
+        g2.fillRoundRect(582, 445, 13, 13, 4, 4);
+
+        g2.setColor(new Color(74, 42, 32));
+        g2.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g2.drawArc(549, 448, 11, 7, 190, 160);
+        g2.drawArc(583, 448, 11, 7, 190, 160);
+    }
+
     private void drawLanternGlow(Graphics2D g2, float centerX, float centerY, float baseRadius) {
-        // Gentle sine-wave pulse so the lantern light flickers softly
-        float pulse = (float) (Math.sin(animTime * 2.2) * 6.0);
+        float pulse = (float) (Math.sin(animTime * 2.5) * 6.0);
         float radius = baseRadius + pulse;
-        int alpha = (int) (42 + Math.sin(animTime * 2.2) * 12);
+        int alpha = (int) (42 + Math.sin(animTime * 2.5) * 12);
 
         Point2D center = new Point2D.Float(centerX, centerY);
         float[] dist = {0.0f, 1.0f};
@@ -236,7 +303,6 @@ public class GamePanel extends JPanel implements ActionListener {
         int badgeHeight = 50;
         int topY = 20;
 
-        // Rightmost badge: Coins
         int coinWidth = 136;
         int coinX = getWidth() - coinWidth - 24;
         drawCozyBadgeFrame(g2, coinX, topY, coinWidth, badgeHeight, false);
@@ -260,7 +326,6 @@ public class GamePanel extends JPanel implements ActionListener {
         int coinTextW = g2.getFontMetrics().stringWidth(coinStr);
         g2.drawString(coinStr, coinX + 52 + (68 - coinTextW) / 2, topY + 32);
 
-        // Day badge
         int dayWidth = 132;
         int dayX = coinX - dayWidth - 14;
         drawCozyBadgeFrame(g2, dayX, topY, dayWidth, badgeHeight, false);
