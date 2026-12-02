@@ -21,8 +21,10 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.function.Consumer;
 
@@ -41,6 +43,13 @@ public class KitchenPanel extends JPanel implements ActionListener {
         ITEM_DONE
     }
 
+    private enum MiniGameType {
+        NONE,
+        PANTRY_CATCH,
+        DOUGH_TAP,
+        TOPPING_HARVEST
+    }
+
     private static class KitchenParticle {
         double x, y, vx, vy, life, maxLife, size;
         Color color;
@@ -54,6 +63,35 @@ public class KitchenPanel extends JPanel implements ActionListener {
             this.maxLife = life;
             this.size = size;
             this.color = color;
+        }
+    }
+
+    private static class FallingGoodie {
+        double x, y, vy, radius;
+        Color color;
+
+        FallingGoodie(double x, double y, double vy, double radius, Color color) {
+            this.x = x;
+            this.y = y;
+            this.vy = vy;
+            this.radius = radius;
+            this.color = color;
+        }
+    }
+
+    private static class PopTarget {
+        double x, y, radius, age, maxAge;
+        IngredientItem.Type iconType;
+        Color ringColor;
+
+        PopTarget(double x, double y, double radius, double maxAge, IngredientItem.Type iconType, Color ringColor) {
+            this.x = x;
+            this.y = y;
+            this.radius = radius;
+            this.age = 0.0;
+            this.maxAge = maxAge;
+            this.iconType = iconType;
+            this.ringColor = ringColor;
         }
     }
 
@@ -80,6 +118,26 @@ public class KitchenPanel extends JPanel implements ActionListener {
     private double animTime = 0.0;
     private final Random rng = new Random();
     private final List<KitchenParticle> particles = new ArrayList<>();
+
+    // Pantry stock tracking (starts cozy with 3 uses per ingredient)
+    private static final int INITIAL_STOCK = 3;
+    private static final int RESTOCK_GAIN = 4;
+    private final Map<IngredientItem.Type, Integer> stockMap = new EnumMap<>(IngredientItem.Type.class);
+
+    // Restock Mini-Game Overlay state
+    private MiniGameType activeMiniGame = MiniGameType.NONE;
+    private IngredientItem.Type restockTargetType = null;
+    private int miniGameScore = 0;
+    private static final int MINI_GAME_GOAL = 8;
+    private double miniGameTimeLeft = 14.0;
+    private double spawnCooldown = 0.0;
+    private double basketX = 500.0;
+    private final List<FallingGoodie> fallingGoodies = new ArrayList<>();
+    private final List<PopTarget> popTargets = new ArrayList<>();
+
+    private Rectangle miniGameCard = new Rectangle(210, 145, 580, 490);
+    private Rectangle miniGameCloseBtn = new Rectangle(722, 162, 52, 34);
+    private Rectangle restockQuickBtn = new Rectangle(824, 138, 138, 34);
 
     private Rectangle backToCounterBtn = new Rectangle(24, 20, 195, 48);
     private Rectangle resetBowlBtn = new Rectangle(24, 726, 150, 44);
@@ -110,6 +168,7 @@ public class KitchenPanel extends JPanel implements ActionListener {
         setDoubleBuffered(true);
 
         IngredientItem.ensureSpritesLoaded();
+        initStock();
         setupShelfSlots();
         setupMouseControls();
 
@@ -117,6 +176,16 @@ public class KitchenPanel extends JPanel implements ActionListener {
         timer = new Timer(16, this);
         timer.setCoalesce(true);
         timer.start();
+    }
+
+    private void initStock() {
+        for (IngredientItem.Type t : IngredientItem.Type.values()) {
+            stockMap.put(t, INITIAL_STOCK);
+        }
+    }
+
+    private int getStock(IngredientItem.Type t) {
+        return stockMap.getOrDefault(t, 0);
     }
 
     private void setupShelfSlots() {
@@ -152,9 +221,84 @@ public class KitchenPanel extends JPanel implements ActionListener {
         this.packedBag = new ArrayList<>();
         this.currentOrderIndex = 0;
         this.shelfRowOffset = 0;
+        this.activeMiniGame = MiniGameType.NONE;
         this.particles.clear();
         resetStationForCurrentItem();
         repaint();
+    }
+
+    private MiniGameType pickMiniGameFor(IngredientItem.Type target) {
+        if (target == IngredientItem.Type.DOUGH || target == IngredientItem.Type.BATTER
+                || target == IngredientItem.Type.MILK || target == IngredientItem.Type.EGGS
+                || target == IngredientItem.Type.CREAM || target == IngredientItem.Type.HONEY_BUTTER) {
+            return MiniGameType.DOUGH_TAP;
+        }
+        if (target == IngredientItem.Type.STRAWBERRY_FROSTING || target == IngredientItem.Type.CHOCOLATE_GLAZE
+                || target == IngredientItem.Type.CHOC_CHIPS || target == IngredientItem.Type.STRAWBERRIES
+                || target == IngredientItem.Type.JAM || target == IngredientItem.Type.CHEESE
+                || target == IngredientItem.Type.HERBS || target == IngredientItem.Type.SAVORY_FILLING) {
+            return MiniGameType.TOPPING_HARVEST;
+        }
+        return MiniGameType.PANTRY_CATCH;
+    }
+
+    private void openRestockMiniGame(IngredientItem.Type preferred) {
+        IngredientItem.Type chosen = preferred;
+        if (chosen == null) {
+            BakeryItem active = getActiveTargetItem();
+            if (active != null) {
+                IngredientItem.Recipe rec = IngredientItem.getRecipeFor(active);
+                if (getStock(rec.base) == 0) chosen = rec.base;
+                else if (getStock(rec.mixer) == 0) chosen = rec.mixer;
+                else if (getStock(rec.topping) == 0) chosen = rec.topping;
+            }
+            if (chosen == null) {
+                for (IngredientItem.Type t : IngredientItem.Type.values()) {
+                    if (getStock(t) == 0) {
+                        chosen = t;
+                        break;
+                    }
+                }
+            }
+            if (chosen == null) {
+                chosen = IngredientItem.Type.FLOUR;
+            }
+        }
+
+        restockTargetType = chosen;
+        activeMiniGame = pickMiniGameFor(chosen);
+        miniGameScore = 0;
+        miniGameTimeLeft = 14.0;
+        spawnCooldown = 0.15;
+        basketX = miniGameCard.x + miniGameCard.width / 2.0;
+        fallingGoodies.clear();
+        popTargets.clear();
+        draggedIngredient = null;
+        draggingMixedDough = false;
+        cursorPoint = null;
+        SoundManager.playClickSound();
+    }
+
+    private void completeMiniGameReward() {
+        if (restockTargetType != null) {
+            int updated = getStock(restockTargetType) + RESTOCK_GAIN;
+            stockMap.put(restockTargetType, updated);
+        }
+        // Also give +1 cozy buffer to any completely empty ingredient so shelves stay lively
+        for (IngredientItem.Type t : IngredientItem.Type.values()) {
+            if (getStock(t) == 0) {
+                stockMap.put(t, 2);
+            }
+        }
+
+        String label = (restockTargetType != null) ? restockTargetType.displayName : "Pantry";
+        activeMiniGame = MiniGameType.NONE;
+        fallingGoodies.clear();
+        popTargets.clear();
+        SoundManager.playCashSound();
+        showPopTag("Restocked +" + RESTOCK_GAIN + "!");
+        spawnBurst(shelfCardBounds.x + 120, shelfCardBounds.y + 120, 14, new Color(255, 224, 115, 230), false);
+        statusBanner = "Yay! Restocked +" + RESTOCK_GAIN + " " + label + " — back to cooking!";
     }
 
     private void resetStationForCurrentItem() {
@@ -255,6 +399,13 @@ public class KitchenPanel extends JPanel implements ActionListener {
             }
         }
 
+        // Update active restock mini-game while kitchen stages stay paused
+        if (activeMiniGame != MiniGameType.NONE) {
+            updateMiniGame(dt);
+            repaint();
+            return;
+        }
+
         if (stage == CookStage.BAKING) {
             bakeSeconds += dt;
             steamSpawnTimer += dt;
@@ -281,10 +432,137 @@ public class KitchenPanel extends JPanel implements ActionListener {
         repaint();
     }
 
+    private void updateMiniGame(double dt) {
+        miniGameTimeLeft -= dt;
+        spawnCooldown -= dt;
+
+        int playLeft = miniGameCard.x + 56;
+        int playRight = miniGameCard.x + miniGameCard.width - 56;
+        int playTop = miniGameCard.y + 150;
+        int playBottom = miniGameCard.y + miniGameCard.height - 62;
+        int jarY = miniGameCard.y + miniGameCard.height - 76;
+
+        if (activeMiniGame == MiniGameType.PANTRY_CATCH) {
+            if (spawnCooldown <= 0) {
+                spawnCooldown = 0.65;
+                double gx = playLeft + rng.nextDouble() * Math.max(20, playRight - playLeft);
+                double speed = 135 + rng.nextDouble() * 65;
+                Color puffCol = (restockTargetType == IngredientItem.Type.SUGAR)
+                        ? new Color(255, 246, 252)
+                        : new Color(252, 238, 206);
+                fallingGoodies.add(new FallingGoodie(gx, playTop, speed, 14, puffCol));
+            }
+
+            Iterator<FallingGoodie> git = fallingGoodies.iterator();
+            while (git.hasNext()) {
+                FallingGoodie g = git.next();
+                g.y += g.vy * dt;
+                if (Math.abs(g.x - basketX) <= 44 && Math.abs(g.y - jarY) <= 28) {
+                    miniGameScore++;
+                    SoundManager.playBagSound();
+                    spawnBurst((int) g.x, (int) g.y, 7, new Color(255, 224, 125, 220), true);
+                    git.remove();
+                    if (miniGameScore >= MINI_GAME_GOAL) {
+                        completeMiniGameReward();
+                        return;
+                    }
+                } else if (g.y > playBottom + 16) {
+                    git.remove();
+                }
+            }
+        } else {
+            if (spawnCooldown <= 0) {
+                spawnCooldown = 0.62;
+                double px = playLeft + rng.nextDouble() * Math.max(20, playRight - playLeft);
+                double py = playTop + rng.nextDouble() * Math.max(20, playBottom - playTop);
+                IngredientItem.Type icon = (restockTargetType != null)
+                        ? restockTargetType
+                        : (activeMiniGame == MiniGameType.DOUGH_TAP ? IngredientItem.Type.DOUGH : IngredientItem.Type.STRAWBERRIES);
+                Color ring = (activeMiniGame == MiniGameType.DOUGH_TAP)
+                        ? new Color(214, 152, 78)
+                        : new Color(236, 108, 134);
+                popTargets.add(new PopTarget(px, py, 26, 2.3, icon, ring));
+            }
+
+            Iterator<PopTarget> pit = popTargets.iterator();
+            while (pit.hasNext()) {
+                PopTarget pt = pit.next();
+                pt.age += dt;
+                if (pt.age >= pt.maxAge) {
+                    pit.remove();
+                }
+            }
+        }
+
+        if (miniGameTimeLeft <= 0) {
+            // Forgiving cozy finish: give +2 stock even if timer runs out so Sam never gets stuck
+            if (restockTargetType != null) {
+                stockMap.put(restockTargetType, getStock(restockTargetType) + 2);
+            }
+            activeMiniGame = MiniGameType.NONE;
+            fallingGoodies.clear();
+            popTargets.clear();
+            SoundManager.playClickSound();
+            statusBanner = "Time's up! Sam packed +2 " + (restockTargetType != null ? restockTargetType.displayName : "stock") + "!";
+        }
+    }
+
+    private void handleMiniGameClick(Point p) {
+        if (miniGameCloseBtn.contains(p)) {
+            SoundManager.playClickSound();
+            activeMiniGame = MiniGameType.NONE;
+            fallingGoodies.clear();
+            popTargets.clear();
+            return;
+        }
+
+        if (activeMiniGame == MiniGameType.PANTRY_CATCH) {
+            basketX = Math.max(miniGameCard.x + 68, Math.min(miniGameCard.x + miniGameCard.width - 68, p.x));
+            Iterator<FallingGoodie> git = fallingGoodies.iterator();
+            while (git.hasNext()) {
+                FallingGoodie g = git.next();
+                if (p.distance(g.x, g.y) <= g.radius + 18) {
+                    miniGameScore++;
+                    SoundManager.playBagSound();
+                    spawnBurst((int) g.x, (int) g.y, 7, new Color(255, 224, 125, 220), true);
+                    git.remove();
+                    if (miniGameScore >= MINI_GAME_GOAL) {
+                        completeMiniGameReward();
+                        return;
+                    }
+                }
+            }
+        } else {
+            Iterator<PopTarget> pit = popTargets.iterator();
+            while (pit.hasNext()) {
+                PopTarget pt = pit.next();
+                if (p.distance(pt.x, pt.y) <= pt.radius + 14) {
+                    miniGameScore++;
+                    SoundManager.playBagSound();
+                    spawnBurst((int) pt.x, (int) pt.y, 8, new Color(255, 228, 138, 225), false);
+                    pit.remove();
+                    if (miniGameScore >= MINI_GAME_GOAL) {
+                        completeMiniGameReward();
+                        return;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
     private void setupMouseControls() {
         MouseAdapter adapter = new MouseAdapter() {
             @Override
+            public void mouseMoved(MouseEvent e) {
+                if (activeMiniGame == MiniGameType.PANTRY_CATCH) {
+                    basketX = Math.max(miniGameCard.x + 68, Math.min(miniGameCard.x + miniGameCard.width - 68, e.getX()));
+                }
+            }
+
+            @Override
             public void mouseWheelMoved(MouseWheelEvent e) {
+                if (activeMiniGame != MiniGameType.NONE) return;
                 if (shelfCardBounds.contains(e.getPoint())) {
                     if (e.getWheelRotation() > 0 && shelfRowOffset < getMaxRowOffset()) {
                         shelfRowOffset++;
@@ -299,6 +577,12 @@ public class KitchenPanel extends JPanel implements ActionListener {
             @Override
             public void mousePressed(MouseEvent e) {
                 Point p = e.getPoint();
+
+                if (activeMiniGame != MiniGameType.NONE) {
+                    handleMiniGameClick(p);
+                    repaint();
+                    return;
+                }
 
                 if (stage == CookStage.NEEDS_MIXING && bowlBounds.contains(p)) {
                     lastStirPoint = p;
@@ -318,7 +602,13 @@ public class KitchenPanel extends JPanel implements ActionListener {
                     for (int i = 0; i < visibleSlotBounds.length; i++) {
                         int actualIndex = shelfRowOffset * SHELF_COLS + i;
                         if (actualIndex < allIngredients.length && visibleSlotBounds[i].contains(p)) {
-                            draggedIngredient = allIngredients[actualIndex];
+                            IngredientItem slotItem = allIngredients[actualIndex];
+                            if (getStock(slotItem.getType()) <= 0) {
+                                openRestockMiniGame(slotItem.getType());
+                                repaint();
+                                return;
+                            }
+                            draggedIngredient = slotItem;
                             cursorPoint = p;
                             repaint();
                             return;
@@ -329,6 +619,13 @@ public class KitchenPanel extends JPanel implements ActionListener {
 
             @Override
             public void mouseDragged(MouseEvent e) {
+                if (activeMiniGame != MiniGameType.NONE) {
+                    if (activeMiniGame == MiniGameType.PANTRY_CATCH) {
+                        basketX = Math.max(miniGameCard.x + 68, Math.min(miniGameCard.x + miniGameCard.width - 68, e.getX()));
+                    }
+                    return;
+                }
+
                 Point p = e.getPoint();
 
                 if (stage == CookStage.NEEDS_MIXING && bowlBounds.contains(p)) {
@@ -353,6 +650,8 @@ public class KitchenPanel extends JPanel implements ActionListener {
 
             @Override
             public void mouseReleased(MouseEvent e) {
+                if (activeMiniGame != MiniGameType.NONE) return;
+
                 Point p = e.getPoint();
                 lastStirPoint = null;
 
@@ -380,7 +679,15 @@ public class KitchenPanel extends JPanel implements ActionListener {
 
             @Override
             public void mouseClicked(MouseEvent e) {
+                if (activeMiniGame != MiniGameType.NONE) return;
+
                 Point p = e.getPoint();
+
+                if (restockQuickBtn.contains(p)) {
+                    openRestockMiniGame(null);
+                    repaint();
+                    return;
+                }
 
                 if (shelfUpBtn.contains(p) && shelfRowOffset > 0) {
                     SoundManager.playClickSound();
@@ -443,6 +750,11 @@ public class KitchenPanel extends JPanel implements ActionListener {
         addMouseWheelListener(adapter);
     }
 
+    private void consumeStock(IngredientItem.Type type) {
+        int next = Math.max(0, getStock(type) - 1);
+        stockMap.put(type, next);
+    }
+
     private void handleIngredientDrop(IngredientItem.Type dropped, Point p) {
         BakeryItem target = getActiveTargetItem();
         if (target == null) return;
@@ -450,6 +762,7 @@ public class KitchenPanel extends JPanel implements ActionListener {
 
         if (stage == CookStage.EMPTY_BOWL && bowlBounds.contains(p)) {
             if (dropped == rec.base) {
+                consumeStock(dropped);
                 addedBase = dropped;
                 stage = CookStage.HAS_BASE;
                 actionAnim = 1.0;
@@ -466,6 +779,7 @@ public class KitchenPanel extends JPanel implements ActionListener {
 
         if (stage == CookStage.HAS_BASE && bowlBounds.contains(p)) {
             if (dropped == rec.mixer) {
+                consumeStock(dropped);
                 stage = CookStage.NEEDS_MIXING;
                 mixProgress = 0.0;
                 actionAnim = 1.0;
@@ -484,6 +798,7 @@ public class KitchenPanel extends JPanel implements ActionListener {
 
         if (stage == CookStage.NEEDS_TOPPING && plateBounds.contains(p)) {
             if (rec.matchesTopping(dropped)) {
+                consumeStock(dropped);
                 actionAnim = 1.0;
                 SoundManager.playCashSound();
                 int pcx = plateBounds.x + plateBounds.width / 2;
@@ -623,7 +938,113 @@ public class KitchenPanel extends JPanel implements ActionListener {
             drawTrayWithDough(g2, cursorPoint.x, cursorPoint.y, 58, 0.0, false);
         }
 
+        if (activeMiniGame != MiniGameType.NONE) {
+            drawRestockMiniGameOverlay(g2);
+        }
+
         Toolkit.getDefaultToolkit().sync();
+    }
+
+    private void drawRestockMiniGameOverlay(Graphics2D g2) {
+        g2.setColor(new Color(38, 22, 14, 155));
+        g2.fillRect(0, 0, getWidth(), getHeight());
+
+        drawWoodCard(g2, miniGameCard.x, miniGameCard.y, miniGameCard.width, miniGameCard.height, true);
+
+        // Close "X" button
+        g2.setColor(new Color(248, 224, 214));
+        g2.fillRoundRect(miniGameCloseBtn.x, miniGameCloseBtn.y, miniGameCloseBtn.width, miniGameCloseBtn.height, 8, 8);
+        g2.setColor(new Color(158, 68, 58));
+        g2.setStroke(new BasicStroke(2f));
+        g2.drawRoundRect(miniGameCloseBtn.x, miniGameCloseBtn.y, miniGameCloseBtn.width, miniGameCloseBtn.height, 8, 8);
+        g2.setFont(new Font("Arial", Font.BOLD, 15));
+        g2.drawString("X", miniGameCloseBtn.x + 20, miniGameCloseBtn.y + 22);
+
+        String title = (activeMiniGame == MiniGameType.PANTRY_CATCH)
+                ? "Sam's Pantry Catch!"
+                : (activeMiniGame == MiniGameType.DOUGH_TAP)
+                ? "Sam's Prep Crate Tap!"
+                : "Sam's Berry & Chip Harvest!";
+        String targetName = (restockTargetType != null) ? restockTargetType.displayName : "Ingredients";
+
+        g2.setColor(new Color(88, 52, 34));
+        g2.setFont(new Font("Arial", Font.BOLD, 20));
+        g2.drawString(title, miniGameCard.x + 26, miniGameCard.y + 38);
+
+        g2.setFont(new Font("Arial", Font.BOLD, 13));
+        g2.setColor(new Color(128, 82, 52));
+        g2.drawString("Restocking: " + targetName + " (+" + RESTOCK_GAIN + " stock)", miniGameCard.x + 26, miniGameCard.y + 60);
+
+        // Progress & Timer pills
+        g2.setColor(new Color(255, 248, 232));
+        g2.fillRoundRect(miniGameCard.x + 26, miniGameCard.y + 72, 240, 32, 10, 10);
+        g2.setColor(new Color(184, 144, 104));
+        g2.setStroke(new BasicStroke(1.5f));
+        g2.drawRoundRect(miniGameCard.x + 26, miniGameCard.y + 72, 240, 32, 10, 10);
+        g2.setColor(new Color(78, 134, 58));
+        g2.setFont(new Font("Arial", Font.BOLD, 14));
+        g2.drawString("Collected: " + miniGameScore + " / " + MINI_GAME_GOAL, miniGameCard.x + 42, miniGameCard.y + 93);
+
+        g2.setColor(new Color(255, 248, 232));
+        g2.fillRoundRect(miniGameCard.x + 282, miniGameCard.y + 72, 180, 32, 10, 10);
+        g2.setColor(new Color(184, 144, 104));
+        g2.drawRoundRect(miniGameCard.x + 282, miniGameCard.y + 72, 180, 32, 10, 10);
+        g2.setColor(new Color(158, 76, 56));
+        g2.drawString("Time: " + Math.max(0, (int) Math.ceil(miniGameTimeLeft)) + "s", miniGameCard.x + 302, miniGameCard.y + 93);
+
+        // Cozy play area box
+        int arenaX = miniGameCard.x + 26;
+        int arenaY = miniGameCard.y + 114;
+        int arenaW = miniGameCard.width - 52;
+        int arenaH = miniGameCard.height - 142;
+
+        g2.setColor(new Color(252, 246, 234));
+        g2.fillRoundRect(arenaX, arenaY, arenaW, arenaH, 14, 14);
+        g2.setColor(new Color(186, 146, 106));
+        g2.setStroke(new BasicStroke(2f));
+        g2.drawRoundRect(arenaX, arenaY, arenaW, arenaH, 14, 14);
+
+        // Cozy themed backdrop sprite in upper-right corner of arena
+        IngredientItem.Tool badgeTool = (activeMiniGame == MiniGameType.PANTRY_CATCH)
+                ? IngredientItem.Tool.RESTOCK_PANTRY_JAR
+                : (activeMiniGame == MiniGameType.DOUGH_TAP)
+                ? IngredientItem.Tool.RESTOCK_DOUGH_CRATE
+                : IngredientItem.Tool.RESTOCK_TOPPING_BASKET;
+        IngredientItem.drawTool(g2, badgeTool, arenaX + arenaW - 48, arenaY + 46, 56);
+
+        if (activeMiniGame == MiniGameType.PANTRY_CATCH) {
+            g2.setColor(new Color(118, 76, 52));
+            g2.setFont(new Font("Arial", Font.BOLD, 13));
+            g2.drawString("Move mouse or click to catch falling puffs in Sam's jar!", arenaX + 18, arenaY + 26);
+
+            for (FallingGoodie fg : fallingGoodies) {
+                g2.setColor(fg.color);
+                g2.fillOval((int) (fg.x - fg.radius), (int) (fg.y - fg.radius), (int) (fg.radius * 2), (int) (fg.radius * 2));
+                g2.setColor(new Color(128, 86, 56));
+                g2.setStroke(new BasicStroke(2f));
+                g2.drawOval((int) (fg.x - fg.radius), (int) (fg.y - fg.radius), (int) (fg.radius * 2), (int) (fg.radius * 2));
+            }
+
+            int jarY = miniGameCard.y + miniGameCard.height - 76;
+            IngredientItem.drawTool(g2, IngredientItem.Tool.RESTOCK_PANTRY_JAR, (int) Math.round(basketX), jarY, 68);
+        } else {
+            g2.setColor(new Color(118, 76, 52));
+            g2.setFont(new Font("Arial", Font.BOLD, 13));
+            g2.drawString("Tap each cozy ingredient before it fades!", arenaX + 18, arenaY + 26);
+
+            for (PopTarget pt : popTargets) {
+                double pulse = 1.0 + Math.sin(pt.age * 8.0) * 0.08;
+                int rPx = (int) Math.round(pt.radius * pulse);
+                g2.setColor(new Color(255, 248, 232));
+                g2.fillOval((int) pt.x - rPx, (int) pt.y - rPx, rPx * 2, rPx * 2);
+                g2.setColor(pt.ringColor);
+                g2.setStroke(new BasicStroke(2.5f));
+                g2.drawOval((int) pt.x - rPx, (int) pt.y - rPx, rPx * 2, rPx * 2);
+                if (pt.iconType != null) {
+                    new IngredientItem(pt.iconType).drawIcon(g2, (int) pt.x, (int) pt.y, (int) (rPx * 1.35));
+                }
+            }
+        }
     }
 
     private void drawTopHUD(Graphics2D g2) {
@@ -821,7 +1242,17 @@ public class KitchenPanel extends JPanel implements ActionListener {
         int maxOffset = getMaxRowOffset();
         g2.setFont(new Font("Arial", Font.BOLD, 12));
         g2.setColor(new Color(128, 86, 56));
-        g2.drawString("Row " + (shelfRowOffset + 1) + "/" + (maxOffset + 1), shelfCardBounds.x + 286, shelfCardBounds.y + 30);
+        g2.drawString("Row " + (shelfRowOffset + 1) + "/" + (maxOffset + 1), shelfCardBounds.x + 148, shelfCardBounds.y + 30);
+
+        // Cozy Mini-Game button on shelf
+        g2.setColor(new Color(255, 242, 206));
+        g2.fillRoundRect(restockQuickBtn.x, restockQuickBtn.y, restockQuickBtn.width, restockQuickBtn.height, 9, 9);
+        g2.setColor(new Color(188, 124, 56));
+        g2.setStroke(new BasicStroke(1.6f));
+        g2.drawRoundRect(restockQuickBtn.x, restockQuickBtn.y, restockQuickBtn.width, restockQuickBtn.height, 9, 9);
+        g2.setColor(new Color(128, 66, 36));
+        g2.setFont(new Font("Arial", Font.BOLD, 11));
+        g2.drawString("Play Restock Game", restockQuickBtn.x + 16, restockQuickBtn.y + 21);
 
         drawMiniScrollBtn(g2, shelfUpBtn, true, shelfRowOffset > 0);
         drawMiniScrollBtn(g2, shelfDownBtn, false, shelfRowOffset < maxOffset);
@@ -832,19 +1263,29 @@ public class KitchenPanel extends JPanel implements ActionListener {
 
             Rectangle r = visibleSlotBounds[i];
             IngredientItem item = allIngredients[actualIndex];
+            int stock = getStock(item.getType());
+            boolean empty = (stock <= 0);
 
-            g2.setColor(new Color(252, 246, 234));
+            g2.setColor(empty ? new Color(252, 232, 228) : new Color(252, 246, 234));
             g2.fillRoundRect(r.x, r.y, r.width, r.height, 10, 10);
-            g2.setColor(new Color(186, 148, 108));
-            g2.setStroke(new BasicStroke(1.5f));
+            g2.setColor(empty ? new Color(196, 92, 82) : new Color(186, 148, 108));
+            g2.setStroke(new BasicStroke(empty ? 2.0f : 1.5f));
             g2.drawRoundRect(r.x, r.y, r.width, r.height, 10, 10);
 
-            item.drawIcon(g2, r.x + r.width / 2, r.y + 54, 62);
+            // Stock pill in top-right corner
+            g2.setColor(empty ? new Color(186, 68, 58) : new Color(238, 224, 198));
+            g2.fillRoundRect(r.x + r.width - 30, r.y + 5, 25, 16, 6, 6);
+            g2.setColor(empty ? Color.WHITE : new Color(92, 56, 36));
+            g2.setFont(new Font("Arial", Font.BOLD, 10));
+            g2.drawString(empty ? "0" : "x" + stock, r.x + r.width - 25, r.y + 17);
 
-            g2.setColor(new Color(78, 44, 28));
-            g2.setFont(new Font("Arial", Font.BOLD, 12));
-            int tw = g2.getFontMetrics().stringWidth(item.getName());
-            g2.drawString(item.getName(), r.x + (r.width - tw) / 2, r.y + 120);
+            item.drawIcon(g2, r.x + r.width / 2, r.y + 56, 60);
+
+            g2.setColor(empty ? new Color(166, 58, 48) : new Color(78, 44, 28));
+            g2.setFont(new Font("Arial", Font.BOLD, empty ? 11 : 12));
+            String label = empty ? "RESTOCK!" : item.getName();
+            int tw = g2.getFontMetrics().stringWidth(label);
+            g2.drawString(label, r.x + (r.width - tw) / 2, r.y + 122);
         }
     }
 

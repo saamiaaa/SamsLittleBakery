@@ -53,7 +53,10 @@ public class IngredientItem {
         WHISK("whisk.png"),
         ROLLING_PIN("rolling_pin.png"),
         PIPING_BAG("piping_bag.png"),
-        ASH("ash.png");
+        ASH("ash.png"),
+    	RESTOCK_PANTRY_JAR("restock_pantry_jar.png"),
+        RESTOCK_DOUGH_CRATE("restock_dough_crate.png"),
+        RESTOCK_TOPPING_BASKET("restock_topping_basket.png");
 
         public final String fileName;
 
