@@ -4,47 +4,61 @@ import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.EnumMap;
 import java.util.Map;
 
-// ENCAPSULATION: Auto-trims ingredient sprites cleanly and maps recipes for all 19 bakery items
 public class IngredientItem {
     public enum Type {
-        // Sheet 1 (3x3)
-        FLOUR("Flour", "flour.png", 1, 0, 0),
-        DOUGH("Dough", "dough.png", 1, 0, 1),
-        BATTER("Batter", "batter.png", 1, 0, 2),
-        STRAWBERRY_FROSTING("Berry Icing", "strawberry_frosting.png", 1, 1, 0),
-        CHOCOLATE_GLAZE("Choco Glaze", "chocolate_glaze.png", 1, 1, 1),
-        HONEY_BUTTER("Butter/Honey", "honey_butter.png", 1, 1, 2),
-        STRAWBERRIES("Berries", "strawberries.png", 1, 2, 0),
-        SAVORY_FILLING("Egg & Ham", "savory_filling.png", 1, 2, 1),
-        SUGAR_CINNAMON("Sugar/Spice", "sugar_cinnamon.png", 1, 2, 2),
-
-        // Sheet 2 (4x4)
-        MILK("Milk", "milk.png", 2, 0, 0),
-        EGGS("Eggs", "eggs.png", 2, 0, 1),
-        CREAM("Cream", "cream.png", 2, 0, 2),
-        VANILLA("Vanilla", "vanilla.png", 2, 1, 1),
-        CHOC_CHIPS("Choc Chips", "choc_chips.png", 2, 1, 2),
-        JAM("Berry Jam", "jam.png", 2, 1, 3),
-        CHEESE("Cheese", "cheese.png", 2, 2, 2),
-        HERBS("Fresh Herbs", "herbs.png", 2, 3, 1);
+        FLOUR("Flour", "flour.png"),
+        DOUGH("Dough", "dough.png"),
+        BATTER("Batter", "batter.png"),
+        MILK("Milk", "milk.png"),
+        EGGS("Eggs", "eggs.png"),
+        CREAM("Cream", "cream.png"),
+        HONEY_BUTTER("Butter/Honey", "honey_butter.png"),
+        VANILLA("Vanilla", "vanilla.png"),
+        STRAWBERRY_FROSTING("Strawberry Icing", "strawberry_frosting.png"),
+        CHOCOLATE_GLAZE("Choco Glaze", "chocolate_glaze.png"),
+        CHOC_CHIPS("Choc Chips", "choc_chips.png"),
+        STRAWBERRIES("Berries", "strawberries.png"),
+        JAM("Berry Jam", "jam.png"),
+        SUGAR("Sugar", "sugar.png"),
+        CINNAMON("Cinnamon", "cinnamon.png"),
+        SESAME_SEEDS("Sesame", "sesame_seeds.png"),
+        CHEESE("Cheese", "cheese.png"),
+        HERBS("Fresh Herbs", "herbs.png"),
+        SAVORY_FILLING("Egg & Ham", "savory_filling.png");
 
         public final String displayName;
-        public final String individualFileName;
-        public final int sheetIndex;
-        public final int row;
-        public final int col;
+        public final String fileName;
 
-        Type(String displayName, String individualFileName, int sheetIndex, int row, int col) {
+        Type(String displayName, String fileName) {
             this.displayName = displayName;
-            this.individualFileName = individualFileName;
-            this.sheetIndex = sheetIndex;
-            this.row = row;
-            this.col = col;
+            this.fileName = fileName;
+        }
+    }
+
+    public enum Tool {
+        EMPTY_BOWL("empty_bowl.png"),
+        BOWL_DOUGH("bowl_dough.png"),
+        BOWL_BATTER("bowl_batter.png"),
+        BOWL_FLOUR("bowl_flour.png"),
+        ROLLING_PIN_BOARD("rolling_pin_board.png"),
+        MIXING_BOWL("mixing_bowl.png"),
+        BAKING_TRAY("baking_tray.png"),
+        EMPTY_PLATE("empty_plate.png"),
+        WHISK("whisk.png"),
+        ROLLING_PIN("rolling_pin.png"),
+        PIPING_BAG("piping_bag.png"),
+        ASH("ash.png");
+
+        public final String fileName;
+
+        Tool(String fileName) {
+            this.fileName = fileName;
         }
     }
 
@@ -60,8 +74,8 @@ public class IngredientItem {
         }
     }
 
-    private static final Map<Type, BufferedImage> SPRITES = new EnumMap<>(Type.class);
-    private static BufferedImage ashSprite;
+    private static final Map<Type, BufferedImage> INGREDIENT_SPRITES = new EnumMap<>(Type.class);
+    private static final Map<Tool, BufferedImage> TOOL_SPRITES = new EnumMap<>(Tool.class);
     private static boolean loaded = false;
 
     private final Type type;
@@ -82,58 +96,35 @@ public class IngredientItem {
     public static void ensureSpritesLoaded() {
         if (loaded) return;
         loaded = true;
-        try {
-            BufferedImage sheet1 = loadIfExists("assets/ingredients_sheet.png");
-            BufferedImage sheet2 = loadIfExists("assets/ingredients_sheet_2.png");
 
-            for (Type t : Type.values()) {
-                // 1. Check if user saved an individual file in assets/ingredients/ first
-                BufferedImage individual = loadIfExists("assets/ingredients/" + t.individualFileName);
-                if (individual != null) {
-                    SPRITES.put(t, stripWhiteAndTrim(individual));
-                    continue;
-                }
-
-                // 2. Otherwise slice generously from sprite sheet & auto-trim to exact icon bounds
-                if (t.sheetIndex == 1 && sheet1 != null) {
-                    SPRITES.put(t, sliceGenerousAndTrim(sheet1, 3, 3, t.row, t.col));
-                } else if (t.sheetIndex == 2 && sheet2 != null) {
-                    SPRITES.put(t, sliceGenerousAndTrim(sheet2, 4, 4, t.row, t.col));
-                }
+        for (Type t : Type.values()) {
+            BufferedImage img = loadIngredientFile(t.fileName);
+            if (t == Type.EGGS && img == null) {
+                img = loadIngredientFile("egss.png");
             }
-
-            if (sheet2 != null) {
-                ashSprite = sliceGenerousAndTrim(sheet2, 4, 4, 3, 0);
+            if (img != null) {
+                INGREDIENT_SPRITES.put(t, stripWhiteAndTrim(img));
             }
-        } catch (Exception e) {
-            System.err.println("Could not load ingredient sprites: " + e.getMessage());
+        }
+
+        for (Tool tool : Tool.values()) {
+            BufferedImage img = loadIngredientFile(tool.fileName);
+            if (img != null) {
+                TOOL_SPRITES.put(tool, stripWhiteAndTrim(img));
+            }
         }
     }
 
-    private static BufferedImage loadIfExists(String path) {
+    private static BufferedImage loadIngredientFile(String fileName) {
         try {
-            File f = new File(path);
-            if (f.exists()) return ImageIO.read(f);
-        } catch (Exception ignored) {}
+            File f = new File("assets/ingredients/" + fileName);
+            if (f.exists()) {
+                return ImageIO.read(f);
+            }
+        } catch (Exception e) {
+            System.err.println("Could not load assets/ingredients/" + fileName + ": " + e.getMessage());
+        }
         return null;
-    }
-
-    // Expands sample window slightly so offset icons aren't clipped, then trims transparent borders
-    private static BufferedImage sliceGenerousAndTrim(BufferedImage sheet, int rows, int cols, int r, int c) {
-        int cellW = sheet.getWidth() / cols;
-        int cellH = sheet.getHeight() / rows;
-
-        // Small inward inset on shared borders to avoid neighbor bleed, except outer edges
-        int insetX = cellW / 14;
-        int insetY = cellH / 14;
-
-        int x = Math.max(0, c * cellW + (c == 0 ? 0 : insetX));
-        int y = Math.max(0, r * cellH + (r == 0 ? 0 : insetY));
-        int right = Math.min(sheet.getWidth(), (c + 1) * cellW - (c == cols - 1 ? 0 : insetX));
-        int bottom = Math.min(sheet.getHeight(), (r + 1) * cellH - (r == rows - 1 ? 0 : insetY));
-
-        BufferedImage sub = sheet.getSubimage(x, y, Math.max(1, right - x), Math.max(1, bottom - y));
-        return stripWhiteAndTrim(sub);
     }
 
     private static BufferedImage stripWhiteAndTrim(BufferedImage src) {
@@ -151,7 +142,6 @@ public class IngredientItem {
                 int green = (argb >> 8) & 0xFF;
                 int blue = argb & 0xFF;
 
-                // Treat near-white pixels as transparent background
                 if (alpha < 20 || (red > 238 && green > 238 && blue > 238)) {
                     transparent.setRGB(px, py, 0x00000000);
                 } else {
@@ -172,7 +162,51 @@ public class IngredientItem {
 
     public void drawIcon(Graphics2D g2, int centerX, int centerY, int size) {
         ensureSpritesLoaded();
-        BufferedImage img = SPRITES.get(type);
+        drawImageCentered(g2, INGREDIENT_SPRITES.get(type), centerX, centerY, size, type.displayName);
+    }
+
+    public static void drawTool(Graphics2D g2, Tool tool, int centerX, int centerY, int size) {
+        ensureSpritesLoaded();
+        drawImageCentered(g2, TOOL_SPRITES.get(tool), centerX, centerY, size, tool.name());
+    }
+
+    public static void drawToolUpsideDown(Graphics2D g2, Tool tool, int centerX, int centerY, int size) {
+        ensureSpritesLoaded();
+        BufferedImage img = TOOL_SPRITES.get(tool);
+        if (img != null) {
+            double scale = (double) size / Math.max(img.getWidth(), img.getHeight());
+            int dw = Math.max(1, (int) Math.round(img.getWidth() * scale));
+            int dh = Math.max(1, (int) Math.round(img.getHeight() * scale));
+            AffineTransform oldTx = g2.getTransform();
+            g2.translate(centerX, centerY);
+            g2.rotate(Math.PI);
+            g2.drawImage(img, -dw / 2, -dh / 2, dw, dh, null);
+            g2.setTransform(oldTx);
+        } else {
+            drawTool(g2, tool, centerX, centerY, size);
+        }
+    }
+
+    // Draws a tool with custom scale/tilt for lively rolling & kneading motion
+    public static void drawToolAnimated(Graphics2D g2, Tool tool, int centerX, int centerY, int size, double angleRad, double scaleX, double scaleY) {
+        ensureSpritesLoaded();
+        BufferedImage img = TOOL_SPRITES.get(tool);
+        if (img != null) {
+            double baseScale = (double) size / Math.max(img.getWidth(), img.getHeight());
+            int dw = Math.max(1, (int) Math.round(img.getWidth() * baseScale));
+            int dh = Math.max(1, (int) Math.round(img.getHeight() * baseScale));
+            AffineTransform oldTx = g2.getTransform();
+            g2.translate(centerX, centerY);
+            g2.rotate(angleRad);
+            g2.scale(scaleX, scaleY);
+            g2.drawImage(img, -dw / 2, -dh / 2, dw, dh, null);
+            g2.setTransform(oldTx);
+        } else {
+            drawTool(g2, tool, centerX, centerY, size);
+        }
+    }
+
+    private static void drawImageCentered(Graphics2D g2, BufferedImage img, int centerX, int centerY, int size, String fallback) {
         if (img != null) {
             double scale = (double) size / Math.max(img.getWidth(), img.getHeight());
             int dw = Math.max(1, (int) Math.round(img.getWidth() * scale));
@@ -183,50 +217,53 @@ public class IngredientItem {
             g2.fillOval(centerX - size / 2, centerY - size / 2, size, size);
             g2.setColor(new Color(88, 52, 34));
             g2.setFont(new Font("Arial", Font.BOLD, 10));
-            g2.drawString(type.displayName, centerX - 18, centerY + 4);
-        }
-    }
-
-    public static void drawAshIcon(Graphics2D g2, int centerX, int centerY, int size) {
-        ensureSpritesLoaded();
-        if (ashSprite != null) {
-            double scale = (double) size / Math.max(ashSprite.getWidth(), ashSprite.getHeight());
-            int dw = Math.max(1, (int) Math.round(ashSprite.getWidth() * scale));
-            int dh = Math.max(1, (int) Math.round(ashSprite.getHeight() * scale));
-            g2.drawImage(ashSprite, centerX - dw / 2, centerY - dh / 2, dw, dh, null);
-        } else {
-            g2.setColor(new Color(95, 95, 100));
-            g2.fillOval(centerX - size / 2, centerY - size / 3, size, (int) (size * 0.65));
+            g2.drawString(fallback, centerX - 18, centerY + 4);
         }
     }
 
     public static Recipe getRecipeFor(BakeryItem item) {
-        String key = item.getType().name().toUpperCase();
+        String combined = (item.getName() + " " + item.getType().name()).toUpperCase();
 
-        if (key.contains("SANDWICH") || key.contains("QUICHE") || key.contains("SAVORY") || key.contains("EGG")) {
-            return new Recipe(Type.FLOUR, Type.EGGS, Type.SAVORY_FILLING);
-        }
-        if (key.contains("PRETZEL") || key.contains("BAGEL") || key.contains("CHEESE")) {
-            return new Recipe(Type.DOUGH, Type.MILK, Type.CHEESE);
-        }
-        if (key.contains("BAGUETTE") || key.contains("BREAD") || key.contains("LOAF") || key.contains("ROLL")) {
-            return new Recipe(Type.FLOUR, Type.HONEY_BUTTER, Type.HERBS);
-        }
-        if (key.contains("CROISSANT") || key.contains("DANISH") || key.contains("BISCUIT")) {
-            return new Recipe(Type.DOUGH, Type.HONEY_BUTTER, Type.SUGAR_CINNAMON);
-        }
-        if (key.contains("CHOC") || key.contains("BROWNIE")) {
+        if (combined.contains("CHOC") || combined.contains("BROWNIE") || combined.contains("FUDGE") || combined.contains("MOCHA")) {
+            if (combined.contains("COOKIE")) {
+                return new Recipe(Type.DOUGH, Type.EGGS, Type.CHOC_CHIPS);
+            }
             return new Recipe(Type.BATTER, Type.MILK, Type.CHOCOLATE_GLAZE);
         }
-        if (key.contains("COOKIE")) {
+
+        if (combined.contains("STRAWBERRY") || combined.contains("BERRY") || combined.contains("RASPBERRY") || combined.contains("BLUEBERRY")) {
+            if (combined.contains("TART") || combined.contains("PIE") || combined.contains("SHORTCAKE")) {
+                return new Recipe(Type.DOUGH, Type.CREAM, Type.STRAWBERRIES);
+            }
+            if (combined.contains("DONUT") || combined.contains("MACARON") || combined.contains("JAM")) {
+                return new Recipe(Type.BATTER, Type.VANILLA, Type.JAM);
+            }
+            return new Recipe(Type.BATTER, Type.CREAM, Type.STRAWBERRY_FROSTING);
+        }
+
+        if (combined.contains("SANDWICH") || combined.contains("QUICHE") || combined.contains("SAVORY") || combined.contains("HAM") || combined.contains("EGG")) {
+            return new Recipe(Type.FLOUR, Type.EGGS, Type.SAVORY_FILLING);
+        }
+        if (combined.contains("PRETZEL") || combined.contains("BAGEL") || combined.contains("CHEESE")) {
+            return new Recipe(Type.DOUGH, Type.MILK, Type.CHEESE);
+        }
+        if (combined.contains("BAGUETTE") || combined.contains("BREAD") || combined.contains("LOAF") || combined.contains("ROLL") || combined.contains("HERB") || combined.contains("SESAME")) {
+            return new Recipe(Type.FLOUR, Type.HONEY_BUTTER, combined.contains("HERB") ? Type.HERBS : Type.SESAME_SEEDS);
+        }
+
+        if (combined.contains("CROISSANT") || combined.contains("DANISH") || combined.contains("BISCUIT") || combined.contains("CINNAMON")) {
+            return new Recipe(Type.DOUGH, Type.HONEY_BUTTER, Type.CINNAMON);
+        }
+        if (combined.contains("COOKIE")) {
             return new Recipe(Type.DOUGH, Type.EGGS, Type.CHOC_CHIPS);
         }
-        if (key.contains("TART") || key.contains("PIE") || key.contains("BERRY") || key.contains("STRAWBERRY")) {
+        if (combined.contains("TART") || combined.contains("PIE")) {
             return new Recipe(Type.DOUGH, Type.CREAM, Type.STRAWBERRIES);
         }
-        if (key.contains("DONUT") || key.contains("MACARON")) {
-            return new Recipe(Type.BATTER, Type.VANILLA, Type.JAM);
+        if (combined.contains("DONUT") || combined.contains("MACARON") || combined.contains("SUGAR")) {
+            return new Recipe(Type.BATTER, Type.VANILLA, Type.SUGAR);
         }
+
         return new Recipe(Type.BATTER, Type.CREAM, Type.STRAWBERRY_FROSTING);
     }
 }
