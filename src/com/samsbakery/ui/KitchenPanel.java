@@ -424,7 +424,7 @@ public class KitchenPanel extends JPanel implements ActionListener {
                                 new Color(255, 224, 110, 220), false);
                         BakeryItem target = getActiveTargetItem();
                         IngredientItem.Recipe rec = IngredientItem.getRecipeFor(target);
-                        statusBanner = "Golden & warm! Drag " + rec.topping.displayName + " onto the Plate!";
+                        statusBanner = "Golden & warm! Drag " + rec.toppingLabel() + " onto the Plate!";
                     }
                     repaint();
                     return;
@@ -483,7 +483,7 @@ public class KitchenPanel extends JPanel implements ActionListener {
         }
 
         if (stage == CookStage.NEEDS_TOPPING && plateBounds.contains(p)) {
-            if (dropped == rec.topping) {
+            if (rec.matchesTopping(dropped)) {
                 actionAnim = 1.0;
                 SoundManager.playCashSound();
                 int pcx = plateBounds.x + plateBounds.width / 2;
@@ -507,7 +507,7 @@ public class KitchenPanel extends JPanel implements ActionListener {
                 }
             } else {
                 SoundManager.playBuzzSound();
-                statusBanner = "Wrong topping! Finish it with " + rec.topping.displayName + ".";
+                statusBanner = "Wrong topping! Finish it with " + rec.toppingLabel() + ".";
             }
         }
     }
@@ -671,7 +671,7 @@ public class KitchenPanel extends JPanel implements ActionListener {
             g2.setFont(new Font("Arial", Font.PLAIN, 10));
             g2.setColor(new Color(118, 76, 52));
             g2.drawString(rec.base.displayName + " + " + rec.mixer.displayName, bx + 54, by + 37);
-            g2.drawString("Top: " + rec.topping.displayName, bx + 54, by + 50);
+            g2.drawString("Top: " + rec.toppingLabel(), bx + 54, by + 50);
         }
     }
 
@@ -755,7 +755,6 @@ public class KitchenPanel extends JPanel implements ActionListener {
             IngredientItem.drawTool(g2, getBowlToolForBase(addedBase), cx, cy, 84);
         } else if (stage == CookStage.NEEDS_MIXING) {
             if (addedBase == IngredientItem.Type.DOUGH) {
-                // Smooth back-and-forth rolling motion with subtle tilt & dough stretch
                 double wave = Math.sin(stirAngle * 1.4);
                 int rollX = (int) (wave * 10);
                 int rollY = (int) (Math.cos(stirAngle * 2.8) * 3);

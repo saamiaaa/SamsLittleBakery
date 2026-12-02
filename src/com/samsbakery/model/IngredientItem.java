@@ -66,11 +66,28 @@ public class IngredientItem {
         public final Type base;
         public final Type mixer;
         public final Type topping;
+        public final Type altTopping;
 
         public Recipe(Type base, Type mixer, Type topping) {
+            this(base, mixer, topping, null);
+        }
+
+        public Recipe(Type base, Type mixer, Type topping, Type altTopping) {
             this.base = base;
             this.mixer = mixer;
             this.topping = topping;
+            this.altTopping = altTopping;
+        }
+
+        public boolean matchesTopping(Type candidate) {
+            return candidate == topping || (altTopping != null && candidate == altTopping);
+        }
+
+        public String toppingLabel() {
+            if (altTopping != null) {
+                return topping.displayName + " or " + altTopping.displayName;
+            }
+            return topping.displayName;
         }
     }
 
@@ -187,7 +204,6 @@ public class IngredientItem {
         }
     }
 
-    // Draws a tool with custom scale/tilt for lively rolling & kneading motion
     public static void drawToolAnimated(Graphics2D g2, Tool tool, int centerX, int centerY, int size, double angleRad, double scaleX, double scaleY) {
         ensureSpritesLoaded();
         BufferedImage img = TOOL_SPRITES.get(tool);
@@ -257,11 +273,14 @@ public class IngredientItem {
         if (combined.contains("COOKIE")) {
             return new Recipe(Type.DOUGH, Type.EGGS, Type.CHOC_CHIPS);
         }
+        if (combined.contains("DONUT") || combined.contains("SUGAR")) {
+            return new Recipe(Type.BATTER, Type.VANILLA, Type.STRAWBERRY_FROSTING, Type.SUGAR);
+        }
+        if (combined.contains("MACARON")) {
+            return new Recipe(Type.BATTER, Type.VANILLA, Type.SUGAR);
+        }
         if (combined.contains("TART") || combined.contains("PIE")) {
             return new Recipe(Type.DOUGH, Type.CREAM, Type.STRAWBERRIES);
-        }
-        if (combined.contains("DONUT") || combined.contains("MACARON") || combined.contains("SUGAR")) {
-            return new Recipe(Type.BATTER, Type.VANILLA, Type.SUGAR);
         }
 
         return new Recipe(Type.BATTER, Type.CREAM, Type.STRAWBERRY_FROSTING);
