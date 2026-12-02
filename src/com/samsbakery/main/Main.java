@@ -1,6 +1,5 @@
 package com.samsbakery.main;
 
-import com.samsbakery.main.SoundManager;
 import com.samsbakery.ui.GamePanel;
 import com.samsbakery.ui.KitchenPanel;
 import com.samsbakery.ui.WelcomePanel;
@@ -31,16 +30,23 @@ public class Main {
 
             gamePanelHolder[0] = new GamePanel(
                 () -> cardLayout.show(container, "WELCOME"),
-                (orderItems) -> {
-                    kitchenPanelHolder[0].startOrder(orderItems);
+                (draft) -> {
+                    kitchenPanelHolder[0].loadDraft(draft);
                     cardLayout.show(container, "KITCHEN");
                 }
             );
 
             kitchenPanelHolder[0] = new KitchenPanel(
-                (bakedBag) -> {
-                    gamePanelHolder[0].receiveBakedBagFromKitchen(bakedBag);
+                (updatedDraft) -> {
+                    gamePanelHolder[0].receiveKitchenReturn(updatedDraft);
                     cardLayout.show(container, "GAME");
+                },
+                (dt) -> {
+                    gamePanelHolder[0].tickVipTimersFromKitchen(dt);
+                    if (gamePanelHolder[0].isActiveKitchenVipExpired()) {
+                        gamePanelHolder[0].receiveKitchenReturn(kitchenPanelHolder[0].exportDraft());
+                        cardLayout.show(container, "GAME");
+                    }
                 }
             );
 

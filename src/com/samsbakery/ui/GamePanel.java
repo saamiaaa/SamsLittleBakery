@@ -29,7 +29,9 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 public class GamePanel extends JPanel implements ActionListener {
@@ -53,8 +55,11 @@ public class GamePanel extends JPanel implements ActionListener {
     private int coinsEarnedToday = 0;
     private double endOfDayPauseTimer = -1.0;
 
-    // Sequential Customer Queue
+    // Sequential Customer Queue & Persistent Kitchen Drafts
     private List<Customer> customerQueue;
+    private final Map<Customer, KitchenPanel.OrderDraft> kitchenDrafts = new IdentityHashMap<>();
+    private Customer activeKitchenCustomer = null;
+
     private int totalCustomersSpawned = 0;
     private int customersCompletedToday = 0;
     private int customersPerDay = 6;
@@ -85,11 +90,11 @@ public class GamePanel extends JPanel implements ActionListener {
     private InstructionsPopup instructionsPopup;
     private DaySummaryPopup daySummaryPopup;
     private Runnable onExitToMenu;
-    private Consumer<List<BakeryItem>> onOpenKitchen;
+    private Consumer<KitchenPanel.OrderDraft> onOpenKitchenDraft;
 
-    public GamePanel(Runnable onExitToMenu, Consumer<List<BakeryItem>> onOpenKitchen) {
+    public GamePanel(Runnable onExitToMenu, Consumer<KitchenPanel.OrderDraft> onOpenKitchenDraft) {
         this.onExitToMenu = onExitToMenu;
-        this.onOpenKitchen = onOpenKitchen;
+        this.onOpenKitchenDraft = onOpenKitchenDraft;
         setPreferredSize(new Dimension(PANEL_WIDTH, PANEL_HEIGHT));
         setDoubleBuffered(true);
 
@@ -127,9 +132,26 @@ public class GamePanel extends JPanel implements ActionListener {
         clearBagBounds = new Rectangle(668, y + 24, 62, 36);
     }
 
-    // Called by Main.java when returning from KitchenPanel with freshly baked items!
+    // Called by Main.java when returning from KitchenPanel with saved draft + packed bag
+    public void receiveKitchenReturn(KitchenPanel.OrderDraft updatedDraft) {
+        this.inKitchenMode = false;
+        if (activeKitchenCustomer != null && updatedDraft != null) {
+            kitchenDrafts.put(activeKitchenCustomer, updatedDraft);
+            if (!updatedDraft.packedBag.isEmpty()) {
+                this.bagItems.clear();
+                this.bagItems.addAll(updatedDraft.packedBag);
+                this.feedbackText = "Freshly baked! Drag Bag to Customer!";
+                this.feedbackSeconds = 2.2;
+            }
+        }
+        this.activeKitchenCustomer = null;
+        this.lastFrameNanos = System.nanoTime();
+        repaint();
+    }
+
     public void receiveBakedBagFromKitchen(List<BakeryItem> freshlyBaked) {
         this.inKitchenMode = false;
+        this.activeKitchenCustomer = null;
         if (freshlyBaked != null && !freshlyBaked.isEmpty()) {
             this.bagItems.clear();
             this.bagItems.addAll(freshlyBaked);
@@ -138,6 +160,25 @@ public class GamePanel extends JPanel implements ActionListener {
         }
         this.lastFrameNanos = System.nanoTime();
         repaint();
+    }
+
+    public void tickVipTimersFromKitchen(double dt) {
+        if (isPaused || daySummaryPopup.isVisible()) return;
+        for (Customer c : customerQueue) {
+            if (c instanceof VipCustomer) {
+                ((VipCustomer) c).tickPatienceOnly(dt);
+                if (c.isPatienceExpired() && c.getState() == Customer.State.LEAVING_ANGRY) {
+                    kitchenDrafts.remove(c);
+                    if (c == activeKitchenCustomer) {
+                        activeKitchenCustomer = null;
+                    }
+                }
+            }
+        }
+    }
+
+    public boolean isActiveKitchenVipExpired() {
+        return activeKitchenCustomer != null && activeKitchenCustomer.isPatienceExpired();
     }
 
     private void spawnNextInQueue() {
@@ -274,6 +315,7 @@ public class GamePanel extends JPanel implements ActionListener {
                         if (c.getState() == Customer.State.LEAVING_ANGRY || c.getState() == Customer.State.LEAVING_SAD) {
                             customersCompletedToday++;
                         }
+                        kitchenDrafts.remove(c);
                         customerQueue.remove(i);
                         queueShifted = true;
                     }
@@ -322,6 +364,8 @@ public class GamePanel extends JPanel implements ActionListener {
         coinsEarnedToday = 0;
         customersPerDay = (currentDay <= 2) ? 6 : 9;
         spawnCountdownSeconds = 2.0;
+        kitchenDrafts.clear();
+        activeKitchenCustomer = null;
         bagItems.clear();
 
         feedbackText = (currentDay == 3) ? "Day 3: Rush Hour!" : "Day " + currentDay + " Started!";
@@ -332,6 +376,8 @@ public class GamePanel extends JPanel implements ActionListener {
         if (customerQueue.isEmpty() || bagItems.isEmpty()) return;
         Customer front = customerQueue.get(0);
         if (front.getState() != Customer.State.ORDERING) return;
+
+        kitchenDrafts.remove(front);
 
         if (front.matchesBag(bagItems)) {
             int tip = front.calculateTip();
@@ -480,12 +526,24 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
-                // Shift to KitchenPanel to manually bake the front customer's order!
                 if (goToKitchenBounds.contains(e.getPoint()) && hasOrderingCustomer()) {
                     SoundManager.playClickSound();
+                    Customer front = customerQueue.get(0);
+                    activeKitchenCustomer = front;
                     inKitchenMode = true;
-                    if (onOpenKitchen != null) {
-                        onOpenKitchen.accept(customerQueue.get(0).getOrder());
+
+                    KitchenPanel.OrderDraft draft = kitchenDrafts.computeIfAbsent(
+                        front,
+                        (cust) -> new KitchenPanel.OrderDraft(cust.getOrder())
+                    );
+                    if (front instanceof VipCustomer) {
+                        draft.vipPatienceRatio = front.getPatienceRatio();
+                    } else {
+                        draft.vipPatienceRatio = -1.0;
+                    }
+
+                    if (onOpenKitchenDraft != null) {
+                        onOpenKitchenDraft.accept(draft);
                     }
                     return;
                 }
@@ -493,6 +551,9 @@ public class GamePanel extends JPanel implements ActionListener {
                 if (!bagItems.isEmpty() && clearBagBounds.contains(e.getPoint())) {
                     SoundManager.playClickSound();
                     bagItems.clear();
+                    if (!customerQueue.isEmpty()) {
+                        kitchenDrafts.remove(customerQueue.get(0));
+                    }
                     repaint();
                 }
             }
@@ -554,6 +615,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
     private void drawCounterKitchenAndBag(Graphics2D g2) {
         boolean readyToCook = hasOrderingCustomer();
+        boolean hasSavedDraft = readyToCook && kitchenDrafts.containsKey(customerQueue.get(0));
         int lift = (readyToCook && isKitchenBtnHovered) ? -2 : 0;
 
         drawCozyBadgeFrame(g2, goToKitchenBounds.x, goToKitchenBounds.y + lift,
@@ -561,17 +623,14 @@ public class GamePanel extends JPanel implements ActionListener {
 
         g2.setColor(readyToCook ? new Color(188, 86, 44) : new Color(156, 134, 114));
         g2.setFont(new Font("Arial", Font.BOLD, 18));
-        g2.drawString(readyToCook ? "Cook Order ->" : "Waiting for Order...",
-                      goToKitchenBounds.x + (readyToCook ? 54 : 34),
-                      goToKitchenBounds.y + lift + 38);
+        String title = !readyToCook ? "Waiting for Order..." : (hasSavedDraft ? "Resume Order ->" : "Cook Order ->");
+        g2.drawString(title, goToKitchenBounds.x + (readyToCook ? 46 : 34), goToKitchenBounds.y + lift + 38);
 
         g2.setColor(new Color(118, 78, 52));
         g2.setFont(new Font("Arial", Font.PLAIN, 12));
-        g2.drawString(readyToCook ? "Enter Kitchen to Bake" : "Customers arriving soon",
-                      goToKitchenBounds.x + 56,
-                      goToKitchenBounds.y + lift + 62);
+        String sub = !readyToCook ? "Customers arriving soon" : (hasSavedDraft ? "Continue in Kitchen" : "Enter Kitchen to Bake");
+        g2.drawString(sub, goToKitchenBounds.x + 56, goToKitchenBounds.y + lift + 62);
 
-        // Shopping Bag Box
         boolean hasItems = !bagItems.isEmpty();
         drawCozyBadgeFrame(g2, bagBoxBounds.x, bagBoxBounds.y, bagBoxBounds.width, bagBoxBounds.height, hasItems && !isDraggingBag);
 

@@ -104,14 +104,14 @@ public abstract class Customer extends Entity {
     public abstract int calculateTip();
 
     protected void drawHeadAccessory(Graphics2D g2, int centerX, int topHeadY) {}
-    protected double getPatienceRatio() { return -1.0; }
+    public double getPatienceRatio() { return -1.0; }
+    public boolean isPatienceExpired() { return false; }
 
     public List<BakeryItem> getOrder() { return order; }
     public int getTotalOrderValue() { return totalOrderValue; }
     public State getState() { return state; }
     public int getQueueSlot() { return queueSlot; }
 
-    // Checks if a packed ShoppingBag contains the exact pastries requested (any order)
     public boolean matchesBag(List<BakeryItem> bagItems) {
         if (order.size() != bagItems.size()) return false;
         List<BakeryItem.ItemType> needed = new ArrayList<>();
@@ -170,7 +170,6 @@ public abstract class Customer extends Entity {
             bobOffset = Math.sin(totalTime * 2.4) * 1.4;
             walkTilt = 0;
         } else {
-            // Walks faster if angry!
             double exitMultiplier = (state == State.LEAVING_ANGRY) ? 1.65 : 1.3;
             x += (walkSpeed * exitMultiplier) * dt;
             walkCycle += dt * 13.5;
@@ -189,11 +188,9 @@ public abstract class Customer extends Entity {
         double drawX = x;
         double drawY = y - bobOffset;
 
-        // 1. Cobblestone ground shadow
         g2.setColor(new Color(45, 25, 15, 80));
         g2.fillOval((int) Math.round(drawX + width / 6.0), GROUND_Y - 8, (width * 2) / 3, 14);
 
-        // 2. Customer sprite
         if (sprite != null) {
             AffineTransform old = g2.getTransform();
             g2.translate(drawX + width / 2.0, drawY + height / 2.0);
@@ -205,10 +202,8 @@ public abstract class Customer extends Entity {
         int centerX = (int) Math.round(drawX + width / 2.0);
         int topHeadY = (int) Math.round(drawY);
 
-        // 3. Polymorphic head accessory (VIP Crown)
         drawHeadAccessory(g2, centerX, topHeadY);
 
-        // 4. Order speech bubble or exit reaction dialog box
         int bubbleAnchorY = (getPatienceRatio() >= 0) ? topHeadY - 24 : topHeadY - 8;
         if (state == State.ORDERING) {
             drawOrderBubble(g2, centerX, bubbleAnchorY);
@@ -230,7 +225,6 @@ public abstract class Customer extends Entity {
 
         drawSpeechBubbleFrame(g2, centerX, bx, by, bubbleW, bubbleH, new Color(252, 246, 234));
 
-        // Patience Timer Bar above the speech bubble (for VIP Customers!)
         double patience = getPatienceRatio();
         if (patience >= 0) {
             int barW = bubbleW - 10;
@@ -250,7 +244,6 @@ public abstract class Customer extends Entity {
             g2.fillRoundRect(barX, barY, Math.max(4, (int) (barW * patience)), barH, 6, 6);
         }
 
-        // Ordered pastry icons inside the speech bubble
         int startX = bx + (bubbleW - (order.size() * 54)) / 2 + 27;
         for (int i = 0; i < order.size(); i++) {
             BakeryItem item = order.get(i);
@@ -278,7 +271,6 @@ public abstract class Customer extends Entity {
         g2.drawString(symbol, centerX - sw / 2, by + 31);
     }
 
-    // Distinct angry dialog box with furrowed eyebrows & red tint when VIP times out or gets wrong bag!
     private void drawAngryBubble(Graphics2D g2, int centerX, int bottomY) {
         int bw = 64;
         int bh = 52;
@@ -286,19 +278,15 @@ public abstract class Customer extends Entity {
         int by = bottomY - bh;
         drawSpeechBubbleFrame(g2, centerX, bx, by, bw, bh, new Color(255, 224, 220));
 
-        // Cute angry pixel face inside the dialog box (> < + frown)
         g2.setColor(new Color(204, 58, 52));
         g2.setStroke(new BasicStroke(2.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 
-        // Furrowed angry eyebrows
         g2.drawLine(centerX - 14, by + 15, centerX - 4, by + 20);
         g2.drawLine(centerX + 14, by + 15, centerX + 4, by + 20);
 
-        // Eyes
         g2.fillOval(centerX - 11, by + 21, 5, 5);
         g2.fillOval(centerX + 6, by + 21, 5, 5);
 
-        // Angry frown mouth
         g2.drawArc(centerX - 8, by + 32, 16, 10, 20, 140);
     }
 

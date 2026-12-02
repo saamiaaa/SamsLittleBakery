@@ -16,6 +16,7 @@ public class VipCustomer extends Customer {
 
     private final double maxPatienceSeconds;
     private double remainingPatienceSeconds;
+    private boolean patienceExpiredHandled = false;
 
     public VipCustomer(int sequenceIndex, int queueSlot, int day) {
         super(
@@ -43,14 +44,12 @@ public class VipCustomer extends Customer {
         }
     }
 
-    @Override
-    public void updateWithDelta(double dt, double totalTime) {
-        super.updateWithDelta(dt, totalTime);
-
-        if (state == State.ORDERING) {
+    public void tickPatienceOnly(double dt) {
+        if (state == State.ORDERING && !patienceExpiredHandled) {
             remainingPatienceSeconds -= dt;
             if (remainingPatienceSeconds <= 0) {
                 remainingPatienceSeconds = 0;
+                patienceExpiredHandled = true;
                 leaveAngry();
                 SoundManager.playBuzzSound();
             }
@@ -58,7 +57,20 @@ public class VipCustomer extends Customer {
     }
 
     @Override
-    protected double getPatienceRatio() {
+    public void updateWithDelta(double dt, double totalTime) {
+        super.updateWithDelta(dt, totalTime);
+        if (state == State.ORDERING) {
+            tickPatienceOnly(dt);
+        }
+    }
+
+    @Override
+    public boolean isPatienceExpired() {
+        return patienceExpiredHandled || (state == State.ORDERING && remainingPatienceSeconds <= 0);
+    }
+
+    @Override
+    public double getPatienceRatio() {
         return Math.max(0.0, remainingPatienceSeconds / maxPatienceSeconds);
     }
 
