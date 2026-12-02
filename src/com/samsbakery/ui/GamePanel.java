@@ -30,6 +30,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class GamePanel extends JPanel implements ActionListener {
     public static final int PANEL_WIDTH = 1000;
@@ -45,33 +46,26 @@ public class GamePanel extends JPanel implements ActionListener {
     private boolean isPaused;
     private boolean isPauseHovered;
     private boolean hasGameStarted;
+    private boolean inKitchenMode = false;
 
     private int customersServedToday = 0;
     private int vipsPleasedToday = 0;
     private int coinsEarnedToday = 0;
     private double endOfDayPauseTimer = -1.0;
 
-    // Sequential Customer Queue (Day 1 & Day 2 are calm; Rush starts on Day 3+)
+    // Sequential Customer Queue
     private List<Customer> customerQueue;
     private int totalCustomersSpawned = 0;
     private int customersCompletedToday = 0;
     private int customersPerDay = 6;
     private double spawnCountdownSeconds = 2.2;
 
-    // Scrollable 19-Item Pastry Carousel + Matching Shopping Bag Box
-    private BakeryItem[] allMenuItems;
-    private int trayScrollOffset = 0;
-    private Rectangle[] itemSlotBounds;
-    private Rectangle leftArrowBounds;
-    private Rectangle rightArrowBounds;
-    private boolean isLeftArrowHovered;
-    private boolean isRightArrowHovered;
-
-    // Shopping Bag & Two-Stage Drag-and-Drop State
+    // Countertop Kitchen Button & Shopping Bag
+    private Rectangle goToKitchenBounds;
+    private boolean isKitchenBtnHovered = false;
     private List<BakeryItem> bagItems;
     private Rectangle bagBoxBounds;
     private Rectangle clearBagBounds;
-    private BakeryItem draggedItem = null;
     private boolean isDraggingBag = false;
     private Point dragCursorPoint = null;
 
@@ -91,9 +85,11 @@ public class GamePanel extends JPanel implements ActionListener {
     private InstructionsPopup instructionsPopup;
     private DaySummaryPopup daySummaryPopup;
     private Runnable onExitToMenu;
+    private Consumer<List<BakeryItem>> onOpenKitchen;
 
-    public GamePanel(Runnable onExitToMenu) {
+    public GamePanel(Runnable onExitToMenu, Consumer<List<BakeryItem>> onOpenKitchen) {
         this.onExitToMenu = onExitToMenu;
+        this.onOpenKitchen = onOpenKitchen;
         setPreferredSize(new Dimension(PANEL_WIDTH, PANEL_HEIGHT));
         setDoubleBuffered(true);
 
@@ -125,27 +121,23 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void setupCounterHitboxes() {
-        BakeryItem.ItemType[] types = BakeryItem.ItemType.values();
-        allMenuItems = new BakeryItem[types.length];
-        for (int i = 0; i < types.length; i++) {
-            allMenuItems[i] = new BakeryItem(types[i]);
-        }
-
-        itemSlotBounds = new Rectangle[4];
-        int startX = 330;
         int y = 696;
-        int w = 76;
-        int h = 84;
-        for (int i = 0; i < 4; i++) {
-            itemSlotBounds[i] = new Rectangle(startX + i * 86, y, w, h);
+        goToKitchenBounds = new Rectangle(310, y, 240, 84);
+        bagBoxBounds = new Rectangle(570, y, 86, 84);
+        clearBagBounds = new Rectangle(668, y + 24, 62, 36);
+    }
+
+    // Called by Main.java when returning from KitchenPanel with freshly baked items!
+    public void receiveBakedBagFromKitchen(List<BakeryItem> freshlyBaked) {
+        this.inKitchenMode = false;
+        if (freshlyBaked != null && !freshlyBaked.isEmpty()) {
+            this.bagItems.clear();
+            this.bagItems.addAll(freshlyBaked);
+            this.feedbackText = "Freshly baked! Drag Bag to Customer!";
+            this.feedbackSeconds = 2.2;
         }
-
-        leftArrowBounds = new Rectangle(startX - 44, y + 18, 34, 48);
-        rightArrowBounds = new Rectangle(startX + 4 * 86 + 2, y + 18, 34, 48);
-
-        int bagX = rightArrowBounds.x + rightArrowBounds.width + 14;
-        bagBoxBounds = new Rectangle(bagX, y, w, h);
-        clearBagBounds = new Rectangle(bagX + w + 12, y + 24, 58, 36);
+        this.lastFrameNanos = System.nanoTime();
+        repaint();
     }
 
     private void spawnNextInQueue() {
@@ -248,7 +240,7 @@ public class GamePanel extends JPanel implements ActionListener {
         double dt = Math.min(0.05, (now - lastFrameNanos) / 1_000_000_000.0);
         lastFrameNanos = now;
 
-        if (!isPaused) {
+        if (!isPaused && !inKitchenMode) {
             animTime += dt * 3.0;
 
             blinkClock += dt;
@@ -293,7 +285,6 @@ public class GamePanel extends JPanel implements ActionListener {
                     }
                 }
 
-                // Pause briefly after the final customer leaves, then show the End-of-Day Receipt!
                 if (customerQueue.isEmpty() && totalCustomersSpawned >= customersPerDay) {
                     if (endOfDayPauseTimer < 0) {
                         endOfDayPauseTimer = 0.85;
@@ -374,6 +365,10 @@ public class GamePanel extends JPanel implements ActionListener {
         bagItems.clear();
     }
 
+    private boolean hasOrderingCustomer() {
+        return !customerQueue.isEmpty() && customerQueue.get(0).getState() == Customer.State.ORDERING;
+    }
+
     private void setupMouseControls() {
         MouseAdapter adapter = new MouseAdapter() {
             @Override
@@ -392,12 +387,10 @@ public class GamePanel extends JPanel implements ActionListener {
 
                 if (!pausePopup.isVisible()) {
                     boolean pauseHov = pauseBtnBounds.contains(e.getPoint());
-                    boolean leftHov = leftArrowBounds.contains(e.getPoint());
-                    boolean rightHov = rightArrowBounds.contains(e.getPoint());
-                    if (pauseHov != isPauseHovered || leftHov != isLeftArrowHovered || rightHov != isRightArrowHovered) {
+                    boolean kitchenHov = goToKitchenBounds.contains(e.getPoint()) && hasOrderingCustomer();
+                    if (pauseHov != isPauseHovered || kitchenHov != isKitchenBtnHovered) {
                         isPauseHovered = pauseHov;
-                        isLeftArrowHovered = leftHov;
-                        isRightArrowHovered = rightHov;
+                        isKitchenBtnHovered = kitchenHov;
                         repaint();
                     }
                 }
@@ -412,22 +405,12 @@ public class GamePanel extends JPanel implements ActionListener {
                     isDraggingBag = true;
                     dragCursorPoint = e.getPoint();
                     repaint();
-                    return;
-                }
-
-                for (int i = 0; i < itemSlotBounds.length; i++) {
-                    if (itemSlotBounds[i].contains(e.getPoint())) {
-                        draggedItem = allMenuItems[trayScrollOffset + i];
-                        dragCursorPoint = e.getPoint();
-                        repaint();
-                        return;
-                    }
                 }
             }
 
             @Override
             public void mouseDragged(MouseEvent e) {
-                if (draggedItem != null || isDraggingBag) {
+                if (isDraggingBag) {
                     dragCursorPoint = e.getPoint();
                     repaint();
                 }
@@ -435,21 +418,6 @@ public class GamePanel extends JPanel implements ActionListener {
 
             @Override
             public void mouseReleased(MouseEvent e) {
-                if (draggedItem != null) {
-                    Rectangle generousBagDrop = new Rectangle(bagBoxBounds.x - 14, bagBoxBounds.y - 16,
-                                                              bagBoxBounds.width + 28, bagBoxBounds.height + 28);
-                    if (generousBagDrop.contains(e.getPoint())) {
-                        if (bagItems.size() < 3) {
-                            bagItems.add(draggedItem);
-                            SoundManager.playBagSound();
-                        }
-                    }
-                    draggedItem = null;
-                    dragCursorPoint = null;
-                    repaint();
-                    return;
-                }
-
                 if (isDraggingBag) {
                     if (!customerQueue.isEmpty()) {
                         Customer front = customerQueue.get(0);
@@ -466,7 +434,6 @@ public class GamePanel extends JPanel implements ActionListener {
 
             @Override
             public void mouseClicked(MouseEvent e) {
-                // 1. Initial Start Instructions Popup
                 if (instructionsPopup.isVisible()) {
                     if (instructionsPopup.handleClick(e.getPoint())) {
                         SoundManager.playClickSound();
@@ -478,7 +445,6 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
-                // 2. End-of-Day Summary Receipt Popup ("Start Day X" button)
                 if (daySummaryPopup.isVisible()) {
                     if (daySummaryPopup.handleClick(e.getPoint())) {
                         SoundManager.playClickSound();
@@ -489,7 +455,6 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
-                // 3. Pause Popup
                 if (pausePopup.isVisible()) {
                     SoundManager.playClickSound();
                     pausePopup.handleClick(e.getPoint());
@@ -506,7 +471,6 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
-                // 4. Top-Left Pause Button
                 if (pauseBtnBounds.contains(e.getPoint())) {
                     SoundManager.playClickSound();
                     isPaused = true;
@@ -516,27 +480,16 @@ public class GamePanel extends JPanel implements ActionListener {
                     return;
                 }
 
-                // 5. Left Arrow (<)
-                if (leftArrowBounds.contains(e.getPoint())) {
-                    if (trayScrollOffset > 0) {
-                        SoundManager.playClickSound();
-                        trayScrollOffset--;
-                        repaint();
+                // Shift to KitchenPanel to manually bake the front customer's order!
+                if (goToKitchenBounds.contains(e.getPoint()) && hasOrderingCustomer()) {
+                    SoundManager.playClickSound();
+                    inKitchenMode = true;
+                    if (onOpenKitchen != null) {
+                        onOpenKitchen.accept(customerQueue.get(0).getOrder());
                     }
                     return;
                 }
 
-                // 6. Right Arrow (>)
-                if (rightArrowBounds.contains(e.getPoint())) {
-                    if (trayScrollOffset < allMenuItems.length - 4) {
-                        SoundManager.playClickSound();
-                        trayScrollOffset++;
-                        repaint();
-                    }
-                    return;
-                }
-
-                // 7. Clear Bag Button
                 if (!bagItems.isEmpty() && clearBagBounds.contains(e.getPoint())) {
                     SoundManager.playClickSound();
                     bagItems.clear();
@@ -557,92 +510,68 @@ public class GamePanel extends JPanel implements ActionListener {
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
-        // 1. Crisp bakery storefront background
         if (bakeryBg != null) {
             g2.drawImage(bakeryBg, 0, 0, getWidth(), getHeight(), null);
         }
 
-        // 2. Sam's blinking eyes overlay
         if (isSamBlinking) {
             drawSamBlink(g2);
         }
 
-        // 3. Warm lantern glow
         drawLanternGlow(g2, 106, 315, 78);
         drawLanternGlow(g2, 648, 342, 70);
 
-        // 4. Ambient particles
         for (AmbientParticle p : ambientParticles) {
             p.draw(g2);
         }
 
-        // 5. Draw customer queue
         for (int i = customerQueue.size() - 1; i >= 0; i--) {
             customerQueue.get(i).draw(g2);
         }
 
-        // 6. Scrollable 4-Slot Pastry Tray + Matching Shopping Bag Box
-        drawBakeryTrayAndBag(g2);
+        drawCounterKitchenAndBag(g2);
 
-        // 7. Dragged Pastry OR Dragged Filled Shopping Bag following the cursor
-        if (draggedItem != null && dragCursorPoint != null) {
-            g2.setColor(new Color(255, 240, 180, 130));
-            g2.fillOval(dragCursorPoint.x - 28, dragCursorPoint.y - 28, 56, 56);
-            draggedItem.drawIcon(g2, dragCursorPoint.x, dragCursorPoint.y, 54);
-        } else if (isDraggingBag && dragCursorPoint != null && bagFullImg != null) {
+        if (isDraggingBag && dragCursorPoint != null && bagFullImg != null) {
             g2.drawImage(bagFullImg, dragCursorPoint.x - 28, dragCursorPoint.y - 30, 56, 60, null);
         }
 
-        // 8. Floating coin/VIP feedback text
         if (!feedbackText.isEmpty()) {
             g2.setFont(new Font("Arial", Font.BOLD, 22));
             g2.setColor(new Color(88, 52, 34));
-            g2.drawString(feedbackText, 412, 412);
+            g2.drawString(feedbackText, 382, 412);
             g2.setColor(new Color(255, 232, 110));
-            g2.drawString(feedbackText, 410, 410);
+            g2.drawString(feedbackText, 380, 410);
         }
 
-        // 9. Top-Left Pause / Resume Wooden Button
         drawPauseButton(g2);
-
-        // 10. Top-Right Day & Coin Badges
         drawTopRightHUD(g2);
-
-        // 11. Automatic Start Instructions Popup
         instructionsPopup.draw(g2, getWidth(), getHeight());
-
-        // 12. End-of-Day Summary Receipt Popup
         daySummaryPopup.draw(g2, getWidth(), getHeight());
-
-        // 13. Pause Overlay
         pausePopup.draw(g2);
 
         Toolkit.getDefaultToolkit().sync();
     }
 
-    private void drawBakeryTrayAndBag(Graphics2D g2) {
-        boolean canScrollLeft = trayScrollOffset > 0;
-        drawScrollArrowButton(g2, leftArrowBounds, true, canScrollLeft, isLeftArrowHovered && canScrollLeft);
+    private void drawCounterKitchenAndBag(Graphics2D g2) {
+        boolean readyToCook = hasOrderingCustomer();
+        int lift = (readyToCook && isKitchenBtnHovered) ? -2 : 0;
 
-        for (int i = 0; i < 4; i++) {
-            int menuIndex = trayScrollOffset + i;
-            BakeryItem displayItem = allMenuItems[menuIndex];
-            Rectangle r = itemSlotBounds[i];
+        drawCozyBadgeFrame(g2, goToKitchenBounds.x, goToKitchenBounds.y + lift,
+                           goToKitchenBounds.width, goToKitchenBounds.height, readyToCook);
 
-            boolean isBeingDragged = (draggedItem != null && draggedItem == displayItem);
-            drawCozyBadgeFrame(g2, r.x, r.y, r.width, r.height, isBeingDragged);
-            displayItem.drawIcon(g2, r.x + r.width / 2, r.y + 34, 46);
+        g2.setColor(readyToCook ? new Color(188, 86, 44) : new Color(156, 134, 114));
+        g2.setFont(new Font("Arial", Font.BOLD, 18));
+        g2.drawString(readyToCook ? "Cook Order ->" : "Waiting for Order...",
+                      goToKitchenBounds.x + (readyToCook ? 54 : 34),
+                      goToKitchenBounds.y + lift + 38);
 
-            g2.setColor(new Color(88, 52, 34));
-            g2.setFont(new Font("Arial", Font.BOLD, 12));
-            String priceTag = "$" + displayItem.getPrice();
-            int pw = g2.getFontMetrics().stringWidth(priceTag);
-            g2.drawString(priceTag, r.x + (r.width - pw) / 2, r.y + 73);
-        }
+        g2.setColor(new Color(118, 78, 52));
+        g2.setFont(new Font("Arial", Font.PLAIN, 12));
+        g2.drawString(readyToCook ? "Enter Kitchen to Bake" : "Customers arriving soon",
+                      goToKitchenBounds.x + 56,
+                      goToKitchenBounds.y + lift + 62);
 
-        boolean canScrollRight = trayScrollOffset < allMenuItems.length - 4;
-        drawScrollArrowButton(g2, rightArrowBounds, false, canScrollRight, isRightArrowHovered && canScrollRight);
-
+        // Shopping Bag Box
         boolean hasItems = !bagItems.isEmpty();
         drawCozyBadgeFrame(g2, bagBoxBounds.x, bagBoxBounds.y, bagBoxBounds.width, bagBoxBounds.height, hasItems && !isDraggingBag);
 
@@ -669,31 +598,8 @@ public class GamePanel extends JPanel implements ActionListener {
             drawCozyBadgeFrame(g2, clearBagBounds.x, clearBagBounds.y, clearBagBounds.width, clearBagBounds.height, false);
             g2.setColor(new Color(168, 76, 68));
             g2.setFont(new Font("Arial", Font.BOLD, 12));
-            g2.drawString("Clear", clearBagBounds.x + 13, clearBagBounds.y + 22);
+            g2.drawString("Clear", clearBagBounds.x + 15, clearBagBounds.y + 22);
         }
-    }
-
-    private void drawScrollArrowButton(Graphics2D g2, Rectangle bounds, boolean isLeft, boolean enabled, boolean hovered) {
-        int lift = hovered ? -2 : 0;
-        int x = bounds.x;
-        int y = bounds.y + lift;
-        int w = bounds.width;
-        int h = bounds.height;
-
-        drawCozyBadgeFrame(g2, x, y, w, h, hovered);
-
-        g2.setColor(enabled ? new Color(118, 66, 38) : new Color(185, 165, 142));
-        int midX = x + w / 2;
-        int midY = y + h / 2;
-
-        int[] px;
-        int[] py = {midY - 9, midY + 9, midY};
-        if (isLeft) {
-            px = new int[]{midX + 5, midX + 5, midX - 6};
-        } else {
-            px = new int[]{midX - 5, midX - 5, midX + 6};
-        }
-        g2.fillPolygon(px, py, 3);
     }
 
     private void drawSamBlink(Graphics2D g2) {

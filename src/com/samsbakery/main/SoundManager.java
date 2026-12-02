@@ -1,5 +1,6 @@
 package com.samsbakery.main;
 
+import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.Clip;
@@ -19,22 +20,40 @@ public class SoundManager {
         try {
             File musicFile = new File(filePath);
             if (!musicFile.exists()) {
-                System.err.println("Music file not found: " + filePath);
+                System.err.println("Music file not found at: " + musicFile.getAbsolutePath());
                 return;
             }
 
-            AudioInputStream audioStream = AudioSystem.getAudioInputStream(musicFile);
-            bgmClip = AudioSystem.getClip();
-            bgmClip.open(audioStream);
+            if (bgmClip != null && bgmClip.isRunning()) {
+                return; // Already playing
+            }
 
-            // Set a gentle, cozy volume (-8.0 decibels)
+            AudioInputStream rawStream = AudioSystem.getAudioInputStream(musicFile);
+            AudioFormat baseFormat = rawStream.getFormat();
+
+            // Convert 24-bit / 32-bit WAVs into standard 16-bit PCM so Java Clip always plays it
+            AudioFormat pcmFormat = new AudioFormat(
+                AudioFormat.Encoding.PCM_SIGNED,
+                baseFormat.getSampleRate(),
+                16,
+                baseFormat.getChannels(),
+                baseFormat.getChannels() * 2,
+                baseFormat.getSampleRate(),
+                false
+            );
+            AudioInputStream decodedStream = AudioSystem.getAudioInputStream(pcmFormat, rawStream);
+
+            bgmClip = AudioSystem.getClip();
+            bgmClip.open(decodedStream);
+
             setVolume(-8.0f);
 
-            // Loop continuously
-            bgmClip.loop(Clip.LOOP_CONTINUOUSLY);
-            bgmClip.start();
+            if (!isMuted) {
+                bgmClip.loop(Clip.LOOP_CONTINUOUSLY);
+                bgmClip.start();
+            }
         } catch (Exception e) {
-            System.err.println("Could not play audio. Make sure the file is a standard 16-bit WAV.");
+            System.err.println("Could not play BGM (" + filePath + "): " + e.getMessage());
             e.printStackTrace();
         }
     }
@@ -42,7 +61,8 @@ public class SoundManager {
     public void setVolume(float decibels) {
         if (bgmClip != null && bgmClip.isControlSupported(FloatControl.Type.MASTER_GAIN)) {
             FloatControl gainControl = (FloatControl) bgmClip.getControl(FloatControl.Type.MASTER_GAIN);
-            gainControl.setValue(decibels);
+            float clamped = Math.max(gainControl.getMinimum(), Math.min(gainControl.getMaximum(), decibels));
+            gainControl.setValue(clamped);
         }
     }
 

@@ -1,6 +1,8 @@
 package com.samsbakery.main;
 
+import com.samsbakery.main.SoundManager;
 import com.samsbakery.ui.GamePanel;
+import com.samsbakery.ui.KitchenPanel;
 import com.samsbakery.ui.WelcomePanel;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
@@ -10,32 +12,48 @@ import java.awt.CardLayout;
 public class Main {
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
-            // Start cozy background music loop
-            SoundManager soundManager = new SoundManager();
-            soundManager.playBackgroundMusic("assets/bgm.wav");
+            SoundManager bgmManager = new SoundManager();
+            bgmManager.playBackgroundMusic("assets/bgm.wav");
 
-            JFrame window = new JFrame("Sam's Little Bakery");
-            window.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            window.setResizable(false);
+            JFrame frame = new JFrame("Sam's Bakery");
+            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+            frame.setResizable(false);
 
             CardLayout cardLayout = new CardLayout();
-            JPanel mainContainer = new JPanel(cardLayout);
+            JPanel container = new JPanel(cardLayout);
+
+            final GamePanel[] gamePanelHolder = new GamePanel[1];
+            final KitchenPanel[] kitchenPanelHolder = new KitchenPanel[1];
 
             WelcomePanel welcomePanel = new WelcomePanel(() -> {
-                cardLayout.show(mainContainer, "GAME");
+                cardLayout.show(container, "GAME");
             });
 
-            GamePanel gamePanel = new GamePanel(() -> {
-                cardLayout.show(mainContainer, "WELCOME");
-            });
+            gamePanelHolder[0] = new GamePanel(
+                () -> cardLayout.show(container, "WELCOME"),
+                (orderItems) -> {
+                    kitchenPanelHolder[0].startOrder(orderItems);
+                    cardLayout.show(container, "KITCHEN");
+                }
+            );
 
-            mainContainer.add(welcomePanel, "WELCOME");
-            mainContainer.add(gamePanel, "GAME");
+            kitchenPanelHolder[0] = new KitchenPanel(
+                (bakedBag) -> {
+                    gamePanelHolder[0].receiveBakedBagFromKitchen(bakedBag);
+                    cardLayout.show(container, "GAME");
+                }
+            );
 
-            window.add(mainContainer);
-            window.pack();
-            window.setLocationRelativeTo(null);
-            window.setVisible(true);
+            container.add(welcomePanel, "WELCOME");
+            container.add(gamePanelHolder[0], "GAME");
+            container.add(kitchenPanelHolder[0], "KITCHEN");
+
+            frame.add(container);
+            frame.pack();
+            frame.setLocationRelativeTo(null);
+            frame.setVisible(true);
+
+            cardLayout.show(container, "WELCOME");
         });
     }
 }
