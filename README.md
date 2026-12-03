@@ -22,7 +22,17 @@ Note: This is a project for a Java OOP course and my first-ever game⋆.˚
 
 ---
 
-How to Run: Extract the .zip file first (keeping SamsBakery.jar and the assets folder together), make sure Java 8 or newer is installed, and run SamsBakery.jar (or java -jar SamsBakery.jar in Terminal/Command Prompt).
+**How to Run:**
+
+1. Extract the `.zip` file first (do not run directly from inside the zip, and keep `SamsBakery.jar`, `assets`, and both launcher files in the same folder).
+
+2. Make sure **Java 8 or newer** is installed.
+
+3. **Windows:** Double-click `Play_SamsBakery.bat`.
+
+4. **macOS:** Double-click `Play_SamsBakery_Mac.command` (if macOS blocks it the first time, right-click it, choose **Open**, and confirm).
+
+5. **Fallback / Troubleshooting:** You can also open a terminal or Command Prompt inside the extracted folder and run `java -jar SamsBakery.jar`.
 
 Available for Windows, Mac, & Linux.
 
