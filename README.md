@@ -24,7 +24,7 @@ Note: This is a project for a Java OOP course and my first-ever game⋆.˚
 
 **How to Run:**
 
-1. Extract the `.zip` file first (do not run directly from inside the zip, and keep `SamsBakery.jar`, `assets`, and both launcher files in the same folder).
+1. Extract the `.zip` file first (do not run directly from inside the zip, and keep `SamsBakery.jar`, `assets`, and both launcher files in the same folder). In Windows, unblock the zip file in the Properties section.
 
 2. Make sure **Java 8 or newer** is installed.
 
